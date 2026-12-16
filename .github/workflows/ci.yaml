@@ -219,7 +219,7 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0, the commit on the ASF allow-list
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, the commit on the ASF allow-list
         with:
           version: 10.33.2
       - uses: actions/setup-node@v7
@@ -329,6 +329,13 @@ jobs:
         with:
           name: binaries-${{ needs.binaries.outputs.version }}
           path: dist
+      # Windows images from 20261207 no longer ship unzip with Git for Windows
+      # (actions/runner-images#15504). tools/release/package-check.sh lists a
+      # .zip package with unzip.
+      - name: Install unzip
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: choco install unzip --version 6.0.0.20250209 --yes --no-progress
       # Run by hand for a tag older than this job, the tag may have no
       # tools/test/package-smoke.sh, or build no package for this platform. 0.1.0
       # and 0.2.0 have neither the script nor windows/arm64. Such an entry
