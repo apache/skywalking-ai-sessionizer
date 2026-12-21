@@ -349,7 +349,7 @@ func TestDataThatIsNotValidUTF8IsTakenOut(t *testing.T) {
 		{What: "the data of part 0", Bytes: len(input), Why: sessiondata.WhyNotUTF8},
 		{What: "the data of part 1", Bytes: 3, Why: sessiondata.WhyNotUTF8},
 	}
-	if !reflect.DeepEqual(got.Dropped, want) || !strings.Contains(sessiondata.WhyNotUTF8, "UTF-8") {
+	if !reflect.DeepEqual(got.Dropped, want) || !strings.Contains(sessiondata.WhyText(sessiondata.WhyNotUTF8), "UTF-8") {
 		t.Fatalf("the record drops %+v; want %+v", got.Dropped, want)
 	}
 	if len(rec.Parts[0].Data) != 0 || rec.Parts[0].State != model.ContentOmitted || !reflect.DeepEqual(rec.Dropped, want) {

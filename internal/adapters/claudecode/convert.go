@@ -236,7 +236,7 @@ func partOf(raw json.RawMessage, tur *toolResult, hasTUR bool) (sessiondata.Part
 		// totals 0.1 MB. It is named here rather than silently discarded.
 		return p, &sessiondata.Drop{
 			What: "reasoning signature", Bytes: len(b.Signature),
-			Why: "a provider verifies it; a reader cannot read it",
+			Why: sessiondata.WhyProviderVerifies,
 		}
 
 	case "tool_use", "server_tool_use":

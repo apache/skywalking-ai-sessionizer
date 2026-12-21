@@ -281,7 +281,9 @@ func (c *Conversation) step(n *sessionflow.Node, depth int, recs map[[2]uint64]*
 			fillDuration(&out, n, rec)
 			// What else the record says, copied once so a viewer never
 			// opens a landed file: its flags and what the conversion left out.
-			out.Flags, out.Dropped = rec.Flags, rec.Dropped
+			// A reason is landed as a code and given here in words, so no
+			// viewer needs the table of them.
+			out.Flags, out.Dropped = rec.Flags, sessiondata.InWords(rec.Dropped)
 			markWithheld(&out, rec, hidden, partOf(rec, n.Ref.Block) == nil)
 		}
 		// A tool use is one step carrying request and result. The request is

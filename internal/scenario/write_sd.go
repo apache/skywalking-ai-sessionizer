@@ -428,7 +428,7 @@ func (w *sdWriter) record(e *Event) *sessiondata.Record {
 			// one on every thinking block, because a runtime does, so recording
 			// the drop only for reasoning that was already gone left the same
 			// scenario landing different records in the two formats.
-			r.Dropped = []sessiondata.Drop{{What: "reasoning signature", Bytes: 3, Why: "a provider verifies it; a reader cannot read it"}}
+			r.Dropped = []sessiondata.Drop{{What: "reasoning signature", Bytes: 3, Why: sessiondata.WhyProviderVerifies}}
 		case FragText:
 			r.Parts = []sessiondata.Part{textPart(e.Text)}
 		case FragToolUse:

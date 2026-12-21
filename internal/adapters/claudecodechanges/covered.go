@@ -20,14 +20,14 @@ package claudecodechanges
 import (
 	"fmt"
 
-	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/claudecode"
+	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/tail"
 )
 
 // Covered reports whether collecting s now would land nothing, because every
 // change file of it is landed to its end. The results mean what they mean for
-// the local adapter's Covered, and the rule is the same one, since both
-// adapters tail their files with claudecode.TailAppend. Nothing is written,
-// and the caller holds the session's lock.
+// the local adapter's Covered. Each file is judged by tail.Covered, the rule
+// of the reader that lands it. Nothing is written, and the caller holds the
+// session's lock.
 func (c *Collector) Covered(s Session) (bool, string, error) {
 	// The cursor of a source is the one collection reads it behind: the
 	// plain one for the first source of a stream, its own for any other, so
@@ -56,7 +56,7 @@ func (c *Collector) Covered(s Session) (bool, string, error) {
 		if err != nil {
 			return false, "", err
 		}
-		ok, reason, err := claudecode.CoveredAppend(src.Path, src.Rel, cursorPath, c.MaxDelta)
+		ok, reason, err := tail.Covered(src.Path, src.Rel, cursorPath, c.MaxDelta)
 		if err != nil || !ok {
 			return ok, reason, err
 		}

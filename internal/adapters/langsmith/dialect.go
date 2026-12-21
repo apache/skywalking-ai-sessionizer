@@ -402,7 +402,7 @@ func humanInput(base sessiondata.Record, d decoded) (sessiondata.Record, bool) {
 			// those turns are already in the conversation.
 			base.Dropped = []sessiondata.Drop{{
 				What: "the conversation history this turn was given", Bytes: 0,
-				Why: "earlier turns already carry these messages",
+				Why: sessiondata.WhyInEarlierTurns,
 			}}
 		}
 		base.Parts = parts
@@ -1002,7 +1002,7 @@ func framework(base sessiondata.Record, d decoded) sessiondata.Record {
 	if dropped > 0 {
 		base.Dropped = []sessiondata.Drop{{
 			What: "inputs and outputs", Bytes: dropped,
-			Why: "a graph's own run repeats content its model call already carries",
+			Why: sessiondata.WhyInModelCall,
 		}}
 	}
 	if d.failure != "" {

@@ -697,7 +697,7 @@ Tool results are 38.1% of the bytes, more than five times the tool inputs. Messa
 assistant text, the text a person reads, are 3.0% together.
 
 **Reasoning signatures are not landed.** A thinking block's `signature` is listed in the record's
-`dropped` with its size and the reason, "a provider verifies it; a reader cannot read it". A provider
+`dropped` with its size and the reason, `provider_verifies`: a provider verifies it, and a reader cannot read it. A provider
 checks the signature when a block is sent back to it, and no reader can use it. In the table above,
 signatures are 13.3% of the bytes and wrap 0.1 MB of reasoning text.
 
