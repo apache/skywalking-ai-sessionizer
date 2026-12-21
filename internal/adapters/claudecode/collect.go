@@ -564,7 +564,8 @@ func (c *Collector) landSnapshot(src Source, cur *storage.Cursor, cursorPath, di
 	}
 	p.ix.AppendStaged(&staged)
 
-	// A source gone since it was read leaves both zero, as before.
+	// A source whose size and time cannot be read now, such as one removed
+	// since it was read, records zero for both.
 	var size, mtime int64
 	if fi, err := os.Stat(src.Path); err == nil {
 		size, mtime = fi.Size(), fi.ModTime().Unix()

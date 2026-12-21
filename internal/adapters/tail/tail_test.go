@@ -273,9 +273,10 @@ func TestTailConflictsOnNewInodeWithoutTailDigest(t *testing.T) {
 	}
 }
 
-// TestTailTakesOneLongLine is the tail half of the same rule: past the
-// budget, one line is taken, the rest is left for the next read, and a long
-// line still being written is not taken at all.
+// TestTailTakesOneLongLine covers a line longer than the budget: the reader
+// takes that one line alone and leaves the rest for the next read. A long
+// line still being written is not taken at all. TestOversizedLineLandsAlone
+// in the claudecode tests covers how the collector lands it.
 func TestTailTakesOneLongLine(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "s.jsonl")
 	long := strings.Repeat("x", 5000)

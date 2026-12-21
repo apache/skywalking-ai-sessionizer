@@ -61,46 +61,13 @@ func (c *Collector) Covered(s Session) (ok bool, reason string, err error) {
 	for _, src := range s.Sources {
 		_, cursorPath, _ := c.cursorPaths(src)
 		if src.Kind.Append() {
-			ok, reason, err = CoveredAppend(src.Path, src.Rel, cursorPath, c.MaxDelta)
+			ok, reason, err = tail.Covered(src.Path, src.Rel, cursorPath, c.MaxDelta)
 		} else {
 			ok, reason, err = coveredSnapshot(src, cursorPath)
 		}
 		if err != nil || !ok {
 			return ok, reason, err
 		}
-	}
-	return true, "", nil
-}
-
-// CoveredAppend reports whether an append source is landed to its end: a pass
-// would read no line from it now. Both adapters tail their sources with
-// tail.Append, so both apply this one rule. The results mean what they mean
-// for Covered.
-//
-// tail.Append decides, not a comparison of inodes. The same bytes under a new
-// identity are a move, not new data. A line not yet ended by a newline is
-// left behind by a pass, so a source that ends in one is not covered. A
-// 0-byte source with no cursor is covered, since there is nothing to land.
-func CoveredAppend(path, rel, cursorPath string, maxBytes int64) (bool, string, error) {
-	cur, err := storage.LoadCursor(cursorPath, storage.CursorAppend, rel)
-	if err != nil {
-		return false, "", err
-	}
-	if cur.State == storage.CursorConflict {
-		return false, "", fmt.Errorf("%s conflicts with its cursor, and collection stopped there", rel)
-	}
-	if maxBytes <= 0 {
-		maxBytes = 2 << 20
-	}
-	chunk, err := tail.Append(path, cur, maxBytes)
-	if err != nil {
-		if errors.Is(err, tail.ErrSourceGone) {
-			return false, "", fmt.Errorf("%s is gone, so whether all of it landed cannot be told", rel)
-		}
-		return false, "", err
-	}
-	if len(chunk.Lines) > 0 || int64(chunk.NewOffset) != chunk.Size {
-		return false, rel + " is not landed to its end yet", nil
 	}
 	return true, "", nil
 }
