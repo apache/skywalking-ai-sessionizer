@@ -218,8 +218,7 @@ its own format, with U+FFFD in place of the byte, and says `truncated`. Data tha
 too deep is taken out as such data is, above, and says `too_large`. In every case the record's
 [`dropped`](#dropped) gains one entry for the part, so a reader knows the byte was there: `what`
 is `the data of part N`, with N its block, `bytes` the size of the JSON taken out, and `why` is
-`it holds a byte that is not valid UTF-8, which no landed line may hold`. An
-`unknown` part keeps such bytes whole, in base64, as [Parts](#parts) describes.
+`not_utf8`. An `unknown` part keeps such bytes whole, in base64, as [Parts](#parts) describes.
 
 A `time` is written as RFC 3339: a four-digit year, the letter `T`, the time of day to the
 second with a fraction of up to nine digits or none, and `Z` or an offset such as `+08:00`. Times
@@ -595,7 +594,7 @@ runs after every call to an MCP server. Measured on Claude Code 2.1.282:
 ## Dropped
 
 ```json
-"dropped":[{"what":"reasoning signature","bytes":588,"why":"a provider verifies it; a reader cannot read it"}]
+"dropped":[{"what":"reasoning signature","bytes":588,"why":"provider_verifies"}]
 ```
 
 `dropped` exists so a loss is stated rather than silent. It lists only what the dialect understood
@@ -603,6 +602,21 @@ and chose not to carry, and the data the writer took out because it held a byte 
 UTF-8 (see [Reading a record](#reading-a-record)). Everything it did not understand travels as an `unknown` part, so a later
 version of the dialect can interpret it without collecting again. In an entry, `what` and `why`
 are strings and `bytes` is an integer.
+
+`why` is a code, and a reader that shows a reason gives it in words:
+
+| `why` | The reason in words | Written by |
+| --- | --- | --- |
+| `provider_verifies` | a provider verifies it; a reader cannot read it | `claude-code/1` and `kiro/1`, for the signature of a thought |
+| `provider_redacted` | the provider redacted it; a reader cannot read it | `kiro/1`, for a thought the provider returned redacted |
+| `in_earlier_turns` | earlier turns already carry these messages | `langsmith/1`, for the history a turn was given |
+| `in_model_call` | a graph's own run repeats content its model call already carries | `langsmith/1`, for the inputs and outputs of a wrapping run |
+| `not_utf8` | it holds a byte that is not valid UTF-8, which no landed line may hold | the writer, see [Reading a record](#reading-a-record) |
+
+A `why` that is none of these is the reason in words already, and a reader shows it as it is. A
+file landed before the codes holds the sentence, and a landed file is never written again. An
+adapter outside this project may also give a reason of its own. A reason was a whole sentence in
+every entry: in one measured root of 1,274 landed files, all 44,562 entries held the same one.
 
 A source record is not always kept whole, so a `.sd` file is the only landed copy of what its parts
 hold, and everything above the adapter treats it as the authority. Content that was converted to

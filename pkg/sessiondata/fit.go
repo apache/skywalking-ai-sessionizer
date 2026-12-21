@@ -109,10 +109,6 @@ func Depth(data []byte) int {
 	return deepest
 }
 
-// WhyNotUTF8 is the reason a record's dropped list gives for the data of a
-// part taken out because it held a byte that is not valid UTF-8.
-const WhyNotUTF8 = "it holds a byte that is not valid UTF-8, which no landed line may hold"
-
 // level takes out the data of every part a reader may refuse, in place, and
 // adds the parts it changed to changed. It changes r only when the record
 // then encodes, so a record that cannot be written stays as the caller gave

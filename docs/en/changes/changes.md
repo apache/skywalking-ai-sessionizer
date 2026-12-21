@@ -136,6 +136,15 @@
   calls, whose cache reads alone added 36% to the conversation's.
 - The asz.view document carries each model call's `model`, read from the same record as its usage.
 
+## Session Data
+
+- A `dropped` entry's `why` is a short code, such as `provider_verifies`, and no longer a sentence.
+  A reader that shows a reason gives it in words: `asz show` does, and so does asz.view, whose
+  document is unchanged. A value that is no code is shown as it is, so files landed before read as
+  they did. In one measured root of 1,274 landed files, all 44,562 entries held the same sentence.
+  A receiver that shows `why` from a landed file itself shows the code until it has the table. See
+  [Dropped](../formats/session-data.md#dropped).
+
 ## Conversation view
 
 - A tool call that shares a record with the agent's text reads as its arguments in asz.view, on the

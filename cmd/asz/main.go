@@ -888,7 +888,7 @@ func printEntry(z *storage.Zone, session string, e *index.Entry) error {
 			}
 		}
 		for _, d := range rec.Dropped {
-			fmt.Printf("   dropped %s, %d bytes  (%s)\n", d.What, d.Bytes, d.Why)
+			fmt.Printf("   dropped %s, %d bytes  (%s)\n", d.What, d.Bytes, sessiondata.WhyText(d.Why))
 		}
 		fmt.Println()
 		return nil

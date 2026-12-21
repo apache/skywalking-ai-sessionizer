@@ -343,11 +343,11 @@ func reasoningOf(p *payload) ([]sessiondata.Part, []sessiondata.Drop) {
 	var dropped []sessiondata.Drop
 	if p.ReasoningSignature != "" {
 		dropped = append(dropped, sessiondata.Drop{What: "reasoning signature", Bytes: len(p.ReasoningSignature),
-			Why: "a provider verifies it; a reader cannot read it"})
+			Why: sessiondata.WhyProviderVerifies})
 	}
 	if p.ReasoningRedacted != "" {
 		dropped = append(dropped, sessiondata.Drop{What: "redacted reasoning", Bytes: len(p.ReasoningRedacted),
-			Why: "the provider redacted it; a reader cannot read it"})
+			Why: sessiondata.WhyProviderRedacted})
 	}
 	return []sessiondata.Part{part}, dropped
 }
