@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/tail"
 	"github.com/apache/skywalking-ai-sessionizer/internal/storage"
 )
 
@@ -73,10 +74,10 @@ func (c *Collector) Covered(s Session) (ok bool, reason string, err error) {
 
 // CoveredAppend reports whether an append source is landed to its end: a pass
 // would read no line from it now. Both adapters tail their sources with
-// TailAppend, so both apply this one rule. The results mean what they mean
+// tail.Append, so both apply this one rule. The results mean what they mean
 // for Covered.
 //
-// TailAppend decides, not a comparison of inodes. The same bytes under a new
+// tail.Append decides, not a comparison of inodes. The same bytes under a new
 // identity are a move, not new data. A line not yet ended by a newline is
 // left behind by a pass, so a source that ends in one is not covered. A
 // 0-byte source with no cursor is covered, since there is nothing to land.
@@ -91,9 +92,9 @@ func CoveredAppend(path, rel, cursorPath string, maxBytes int64) (bool, string, 
 	if maxBytes <= 0 {
 		maxBytes = 2 << 20
 	}
-	chunk, err := TailAppend(path, cur, maxBytes)
+	chunk, err := tail.Append(path, cur, maxBytes)
 	if err != nil {
-		if errors.Is(err, ErrSourceGone) {
+		if errors.Is(err, tail.ErrSourceGone) {
 			return false, "", fmt.Errorf("%s is gone, so whether all of it landed cannot be told", rel)
 		}
 		return false, "", err

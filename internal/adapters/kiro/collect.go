@@ -27,7 +27,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/claudecode"
+	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/tail"
 	"github.com/apache/skywalking-ai-sessionizer/internal/index"
 	"github.com/apache/skywalking-ai-sessionizer/internal/storage"
 	"github.com/apache/skywalking-ai-sessionizer/pkg/sessiondata"
@@ -330,12 +330,12 @@ func (c *Collector) landAppend(src Source, cur *storage.Cursor, cursorPath, dir,
 	p *pass) (bool, bool, error) {
 	st, now := p.st, p.now
 
-	chunk, err := claudecode.TailAppend(src.Path, cur, c.MaxDelta)
+	chunk, err := tail.Append(src.Path, cur, c.MaxDelta)
 	switch {
-	case errors.Is(err, claudecode.ErrSourceGone):
+	case errors.Is(err, tail.ErrSourceGone):
 		return false, false, c.markGone(cur, cursorPath, st, now)
 	case err != nil:
-		var ce *claudecode.ConflictError
+		var ce *tail.ConflictError
 		if errors.As(err, &ce) {
 			cur.State = storage.CursorConflict
 			st.Conflicts++
@@ -442,7 +442,7 @@ func (c *Collector) landAppend(src Source, cur *storage.Cursor, cursorPath, dir,
 
 	// Land before committing the cursor. A crash between the two lands the
 	// same records again, which assembly removes by record id.
-	digest, err := claudecode.TailDigestAt(src.Path, int64(newOffset))
+	digest, err := tail.DigestAt(src.Path, int64(newOffset))
 	if err != nil && !os.IsNotExist(err) {
 		return true, false, err
 	}

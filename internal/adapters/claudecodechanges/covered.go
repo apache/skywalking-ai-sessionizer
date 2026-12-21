@@ -26,7 +26,7 @@ import (
 // Covered reports whether collecting s now would land nothing, because every
 // change file of it is landed to its end. The results mean what they mean for
 // the local adapter's Covered, and the rule is the same one, since both
-// adapters tail their files with claudecode.TailAppend. Nothing is written,
+// adapters tail their files with tail.Append. Nothing is written,
 // and the caller holds the session's lock.
 func (c *Collector) Covered(s Session) (bool, string, error) {
 	// The cursor of a source is the one collection reads it behind: the

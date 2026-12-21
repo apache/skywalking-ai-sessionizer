@@ -20,8 +20,7 @@ package claudecode_test
 import (
 	"errors"
 
-	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/claudecode"
+	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/tail"
 )
 
-func asConflict(err error, target **claudecode.ConflictError) bool { return errors.As(err, target) }
-func isSourceGone(err error) bool                                  { return errors.Is(err, claudecode.ErrSourceGone) }
+func asConflict(err error, target **tail.ConflictError) bool { return errors.As(err, target) }

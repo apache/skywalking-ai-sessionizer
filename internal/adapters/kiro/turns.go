@@ -26,7 +26,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/claudecode"
+	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/tail"
 )
 
 // holdLimit is how long the last records of a file wait for the record that
@@ -52,7 +52,7 @@ const holdLimit = 5 * time.Minute
 //
 // runs holds the turn found for each line, or "" where the record names its
 // own or belongs to none. keep is how many lines land now.
-func turnFor(lines []claudecode.Line, path string, end uint64, mtime int64, now time.Time) (runs []string, keep int, err error) {
+func turnFor(lines []tail.Line, path string, end uint64, mtime int64, now time.Time) (runs []string, keep int, err error) {
 	runs = make([]string, len(lines))
 	wants := make([]bool, len(lines))
 	next := ""

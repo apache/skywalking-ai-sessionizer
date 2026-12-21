@@ -32,6 +32,7 @@ import (
 
 	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/claudecode"
 	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/claudecodechanges"
+	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/tail"
 	"github.com/apache/skywalking-ai-sessionizer/internal/index"
 	"github.com/apache/skywalking-ai-sessionizer/internal/parse"
 	"github.com/apache/skywalking-ai-sessionizer/internal/repack"
@@ -418,8 +419,8 @@ func TestALegacyCursorIsNotClaimedOnASharedTailAlone(t *testing.T) {
 	offset := int64(held.Offset)
 	// The precondition: at a's offset, the bytes before it digest the same
 	// in both files, so the bytes alone cannot tell the two apart.
-	da, errA := claudecode.TailDigestAt(fileA, offset)
-	db, errB := claudecode.TailDigestAt(fileB, offset)
+	da, errA := tail.DigestAt(fileA, offset)
+	db, errB := tail.DigestAt(fileB, offset)
 	if errA != nil || errB != nil || offset == 0 || da != db {
 		t.Fatalf("the tails at offset %d do not digest the same (%v %v %s %s), so this test would prove nothing", offset, errA, errB, da, db)
 	}

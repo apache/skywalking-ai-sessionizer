@@ -28,7 +28,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/claudecode"
+	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/tail"
 	"github.com/apache/skywalking-ai-sessionizer/internal/index"
 	"github.com/apache/skywalking-ai-sessionizer/internal/storage"
 	"github.com/apache/skywalking-ai-sessionizer/pkg/sessiondata"
@@ -294,7 +294,7 @@ func followFiles(dir, prefix, root string, src Source, path string, cur *storage
 		if !read {
 			h, err := firstLine(src.Path)
 			if errors.Is(err, os.ErrNotExist) {
-				// The file went after discovery listed it. TailAppend says
+				// The file went after discovery listed it. tail.Append says
 				// so, behind the cursor it had.
 				return path, nil
 			}
@@ -386,11 +386,11 @@ func describes(cur *storage.Cursor, path string) bool {
 	if cur.TailSHA256 == "" || cur.Ino == 0 {
 		return false
 	}
-	dev, ino, err := claudecode.Identity(path)
+	dev, ino, err := tail.Identity(path)
 	if err != nil || ino == 0 || ino != cur.Ino || dev != cur.Dev {
 		return false
 	}
-	got, err := claudecode.TailDigestAt(path, int64(cur.Offset))
+	got, err := tail.DigestAt(path, int64(cur.Offset))
 	return err == nil && got == cur.TailSHA256
 }
 
@@ -422,9 +422,9 @@ func (c *Collector) collectSource(src Source, ix *index.Index, state *storage.Se
 		st.Conflicts++
 		return false, false, nil
 	}
-	chunk, err := claudecode.TailAppend(src.Path, cur, c.MaxDelta)
+	chunk, err := tail.Append(src.Path, cur, c.MaxDelta)
 	switch {
-	case errors.Is(err, claudecode.ErrSourceGone):
+	case errors.Is(err, tail.ErrSourceGone):
 		st.SourcesGone++
 		if cur.State == storage.CursorSourceGone {
 			return false, false, nil
@@ -432,7 +432,7 @@ func (c *Collector) collectSource(src Source, ix *index.Index, state *storage.Se
 		cur.State = storage.CursorSourceGone
 		return false, false, cur.Save(cursorPath, now)
 	case err != nil:
-		var ce *claudecode.ConflictError
+		var ce *tail.ConflictError
 		if errors.As(err, &ce) {
 			cur.State = storage.CursorConflict
 			st.Conflicts++
@@ -518,7 +518,7 @@ func (c *Collector) collectSource(src Source, ix *index.Index, state *storage.Se
 	// Land before committing the cursor, as the transcript adapter does: a
 	// crash between the two lands the same lines again, and assembly and
 	// the view drop the repeat by record id.
-	digest, err := claudecode.TailDigestAt(src.Path, int64(chunk.NewOffset))
+	digest, err := tail.DigestAt(src.Path, int64(chunk.NewOffset))
 	if err != nil && !os.IsNotExist(err) {
 		return true, false, err
 	}

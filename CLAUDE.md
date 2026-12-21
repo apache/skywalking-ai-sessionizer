@@ -74,6 +74,7 @@ internal/adapters/claudecode/   the claude-code-local adapter
 internal/adapters/claudecodeprovider/ the claude-code-provider adapter: the request and response bodies Claude Code writes, landed into their sessions
 internal/adapters/kiro/         the kiro-local adapter: the sessions Kiro's V3 engine writes, for kiro-cli and Kiro Crew
 internal/adapters/mock/         the mock dialect: Session Data a scenario writes directly
+internal/adapters/tail/         reads an append-only source by its cursor; the adapters over such sources share it
 internal/scenario/              scenarios: the model, the clock, the two writers, and each session's marker (collector side)
 internal/scenario/expect/       expectation files evaluated over a root (server side)
 internal/scenario/remove/       removes a sent scenario session by its marker's policy (collector side)

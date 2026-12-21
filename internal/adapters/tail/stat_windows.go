@@ -17,7 +17,7 @@
 
 //go:build windows
 
-package claudecode
+package tail
 
 import (
 	"os"

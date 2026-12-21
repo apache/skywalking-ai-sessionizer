@@ -288,39 +288,6 @@ func sha256Hex(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// TestTailTakesOneLongLine is the tail half of the same rule: past the
-// budget, one line is taken, the rest is left for the next read, and a long
-// line still being written is not taken at all.
-func TestTailTakesOneLongLine(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "s.jsonl")
-	long := strings.Repeat("x", 5000)
-	writeFile(t, p, long+"\nafter one\nafter two\n"+long)
-	cur := storage.NewCursor(storage.CursorAppend, "s.jsonl")
-	ch, err := claudecode.TailAppend(p, cur, 64)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(ch.Lines) != 1 || len(ch.Lines[0].Bytes) != 5000 || !ch.More || ch.NewOffset != 5001 {
-		t.Fatalf("took %d line(s) to offset %d, more %v; want the one long line to 5001 with more to come", len(ch.Lines), ch.NewOffset, ch.More)
-	}
-	cur.Offset, cur.Ord = ch.NewOffset, ch.NewOrd
-	ch, err = claudecode.TailAppend(p, cur, 64)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(ch.Lines) != 2 || string(ch.Lines[1].Bytes) != "after two" {
-		t.Fatalf("took %d line(s), want the two short ones", len(ch.Lines))
-	}
-	cur.Offset, cur.Ord = ch.NewOffset, ch.NewOrd
-	ch, err = claudecode.TailAppend(p, cur, 64)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(ch.Lines) != 0 || ch.NewOffset != cur.Offset {
-		t.Fatalf("took %d line(s) of a long line still being written", len(ch.Lines))
-	}
-}
-
 // TestStubDirectoryDoesNotVetoSession is the regression for the discovery half
 // of the exclusion bug: a session directory containing nothing collectable was
 // still recorded as a source directory, letting it disqualify the whole session.

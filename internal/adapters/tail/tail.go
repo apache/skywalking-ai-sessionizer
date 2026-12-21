@@ -15,7 +15,10 @@
 // specific language governing permissions and limitations
 // under the License.
 
-package claudecode
+// Package tail reads an append-only source file by a cursor. A runtime that
+// writes one record per line and only ever adds lines can be read this way,
+// so every adapter over such a source shares the one reader and its checks.
+package tail
 
 import (
 	"bytes"
@@ -31,11 +34,12 @@ import (
 
 // ErrSourceGone means the source file no longer exists.
 //
-// This is an expected state, not a failure: Claude Code prunes transcripts, and
-// our landed deltas deliberately outlive them. For a real session they always
-// do. The one exception is a session a scenario build marked: once all of it
-// is sent, a pipeline removes its source and then its landed files.
-var ErrSourceGone = errors.New("claudecode: source gone")
+// This is an expected state, not a failure: a runtime removes its own files,
+// as Claude Code prunes transcripts, and our landed deltas deliberately
+// outlive them. For a real session they always do. The one exception is a
+// session a scenario build marked: once all of it is sent, a pipeline removes
+// its source and then its landed files.
+var ErrSourceGone = errors.New("tail: source gone")
 
 // ConflictError means the source changed underneath the cursor. Collection
 // stops rather than resuming from a position that no longer means what it did.
@@ -45,7 +49,7 @@ type ConflictError struct {
 }
 
 func (e *ConflictError) Error() string {
-	return fmt.Sprintf("claudecode: conflict on %s: %s", e.Path, e.Reason)
+	return fmt.Sprintf("tail: conflict on %s: %s", e.Path, e.Reason)
 }
 
 // Line is one source record with its position in the source file.
@@ -106,12 +110,12 @@ type statInfo struct {
 	mtime    int64
 }
 
-// TailAppend reads new complete lines from an append-only source.
+// Append reads new complete lines from an append-only source.
 //
 // It advances only to the last complete newline; an unterminated tail is an
 // in-flight write and is deliberately left for the next pass. Reading it would
 // land a record the writer has not finished producing.
-func TailAppend(path string, cur *storage.Cursor, maxBytes int64) (*Chunk, error) {
+func Append(path string, cur *storage.Cursor, maxBytes int64) (*Chunk, error) {
 	info, err := statSource(path)
 	if err != nil {
 		return nil, err
@@ -280,8 +284,8 @@ func tailDigest(f *os.File, offset int64) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// TailDigestAt computes the tail digest for a file at a given offset.
-func TailDigestAt(path string, offset int64) (string, error) {
+// DigestAt computes the tail digest for a file at a given offset.
+func DigestAt(path string, offset int64) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err
@@ -294,8 +298,9 @@ var uuidKey = []byte(`"uuid":"`)
 
 // extractUUID pulls a record's uuid without a full JSON parse.
 //
-// Many record types carry no uuid at all, so an empty result is normal. The
-// value is diagnostic only - position is authoritative, never this.
+// The key is the one Claude Code writes. Many record types carry no uuid at
+// all, so an empty result is normal. The value is diagnostic only - position
+// is authoritative, never this.
 func extractUUID(line []byte) string {
 	i := bytes.Index(line, uuidKey)
 	if i < 0 {

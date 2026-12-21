@@ -25,6 +25,7 @@ import (
 	"testing"
 
 	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/claudecode"
+	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/tail"
 	"github.com/apache/skywalking-ai-sessionizer/internal/storage"
 )
 
@@ -153,7 +154,7 @@ func TestCoveredIsAnErrorWhereAPassWouldStop(t *testing.T) {
 	}
 
 	mk(t, main, "{\"uuid\":\"a\"}\n")
-	var ce *claudecode.ConflictError
+	var ce *tail.ConflictError
 	if ok, _, err := col.Covered(discoverOne(t, src)); ok || !asConflict(err, &ce) {
 		t.Fatalf("a source cut below its cursor: covered=%v err=%v; want a conflict", ok, err)
 	}
