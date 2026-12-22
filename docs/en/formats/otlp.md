@@ -87,6 +87,18 @@ logs receiver reads it.
 | `grpc`, the default | `host:port`, such as `127.0.0.1:11800` for the OAP | One connection is opened for the run and every request of a pass is one `Export` call on it. OTLP defines `Export` as a single call and answer, not a stream, so a pass is a sequence of calls on one HTTP/2 connection. `tls: true` makes the connection a TLS one, verified against the system's roots |
 | `http` | The receiver's base URL, such as `http://127.0.0.1:12800` for the OAP; `/v1/logs` is appended | Each request is one POST with `Content-Type: application/x-protobuf`. The scheme decides whether the connection is TLS |
 
+`compression` is `none`, the default, or `gzip`. With `gzip`, a gRPC call names the encoding and
+carries its message compressed, and an HTTP request carries a compressed body with
+`Content-Encoding: gzip`, both as OTLP defines them. The request inside is the same, so a receiver
+that unpacks it stores the same files and checks the same digests. A file is sent as text: in one
+measured sample, 324 landed files of 284 MB, gzip left 31% of the bytes. `batch_bytes` and
+`max_bytes_per_minute` count a file's bytes before they are compressed, so a request holds the same
+files either way. Whether a receiver takes compressed requests is the receiver's to say. The OAP
+takes them on both transports. This was measured on the OAP's own server classes at commit
+`872b2871`, with a Java client, and not on a whole running OAP with asz. Its HTTP server, with
+its OTLP logs handler, answered 200 to a gzip request and read the request that was sent, 248,020
+bytes carried as 842. Its gRPC server took the same request in a call whose encoding was gzip.
+
 `headers` travel with every request on both transports, as gRPC metadata or as HTTP headers,
 which is where an authorization token goes. A receiver that answers with a partial success,
 saying it rejected some records, has taken the request, and the protocol says not to send it

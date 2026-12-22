@@ -115,6 +115,7 @@ export:
     protocol: grpc
     endpoint: ""
     tls: false
+    compression: none
     service_name: ""
     instance_id: ""
     layer: AI_AGENT
@@ -130,6 +131,7 @@ export:
 | `protocol` | `grpc` | `grpc`, or `http` with a protobuf body. |
 | `endpoint` | empty | For `grpc`, `host:port`, such as the SkyWalking OAP's `127.0.0.1:11800`. For `http`, a base URL, such as `http://127.0.0.1:12800`. Empty sends nothing. |
 | `tls` | `false` | For `grpc`, connect with TLS. For `http`, the URL's scheme decides. |
+| `compression` | `none` | `none`, or `gzip` to compress every request. The receiver has to accept it. |
 | `service_name` | empty | The service every record belongs to. Empty means the agent that produced the session, such as `Claude Code`. |
 | `instance_id` | empty | Who is sending, such as a name or an email address. Empty means `user@host`. |
 | `layer` | `AI_AGENT` | The layer the receiver puts the service in. |

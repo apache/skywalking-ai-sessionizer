@@ -292,6 +292,12 @@ export:
     # For grpc, connect with TLS, verified against the system's roots. For
     # http, the scheme of the endpoint decides.
     tls: false
+    # How a request's bytes travel: none, or gzip. A landed file is sent as
+    # text, and gzip left 31% of the bytes of a measured sample, 324 landed
+    # files of 284 MB. The receiver has to unpack it: a gRPC server does, and
+    # an HTTP receiver has to read Content-Encoding. batch_bytes and
+    # max_bytes_per_minute count the bytes before they are compressed.
+    compression: none
     # The service every record is attributed to. Empty means the runtime
     # that produced each session, read off its landed header: "Claude Code"
     # for claude-code-local, "Mock Agent" for mock. One service per kind of

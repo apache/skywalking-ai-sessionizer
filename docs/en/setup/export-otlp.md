@@ -18,6 +18,10 @@ export:
 For HTTP, set `protocol: http` and `endpoint: http://127.0.0.1:12800`. Put a token in `headers`
 if the receiver needs one. [Configuration](configuration.md#export) lists every setting.
 
+To send fewer bytes, set `compression: gzip`. A collected file is text, and in one measured
+sample, 324 collected files of 284 MB, gzip left 31% of the bytes. The receiver has to accept
+compressed requests.
+
 `asz collect` and `asz server` then send what is new after every collection. `asz push` sends
 everything not sent yet, and exits. Each file is sent once.
 

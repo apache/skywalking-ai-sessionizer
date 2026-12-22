@@ -22,6 +22,7 @@
 package otlptest
 
 import (
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -39,6 +40,7 @@ import (
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/stats"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
@@ -50,7 +52,10 @@ type Receiver struct {
 	mu      sync.Mutex
 	reqs    []*collogspb.ExportLogsServiceRequest
 	metrics []*collmetricspb.ExportMetricsServiceRequest
-	fail    bool
+	// encodings is how each request that arrived was compressed, in order,
+	// accepted or not: "gzip", or empty for none.
+	encodings []string
+	fail      bool
 	// throttle makes the receiver ask the sender to slow down, naming
 	// retryAfter over HTTP when it is set.
 	throttle   bool
@@ -73,7 +78,7 @@ func Start() (*Receiver, error) {
 		r.web.Close()
 		return nil, err
 	}
-	r.rpc = grpc.NewServer(grpc.MaxRecvMsgSize(64 << 20))
+	r.rpc = grpc.NewServer(grpc.MaxRecvMsgSize(64<<20), grpc.StatsHandler(encodingSeen{r}))
 	collogspb.RegisterLogsServiceServer(r.rpc, &logsServer{r: r})
 	collmetricspb.RegisterMetricsServiceServer(r.rpc, &metricsServer{r: r})
 	go func() { _ = r.rpc.Serve(lis) }()
@@ -108,11 +113,40 @@ func (r *Receiver) MetricsRequests() []*collmetricspb.ExportMetricsServiceReques
 	return append([]*collmetricspb.ExportMetricsServiceRequest(nil), r.metrics...)
 }
 
+// Encodings is how each request that arrived was compressed, in order:
+// "gzip", or empty for a request sent as it was.
+func (r *Receiver) Encodings() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.encodings...)
+}
+
+func (r *Receiver) sawEncoding(encoding string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.encodings = append(r.encodings, encoding)
+}
+
+// encodingSeen reads the encoding a gRPC call names. The server unpacks the
+// message before a handler runs, so a handler cannot tell.
+type encodingSeen struct{ r *Receiver }
+
+func (encodingSeen) TagRPC(ctx context.Context, _ *stats.RPCTagInfo) context.Context { return ctx }
+func (encodingSeen) TagConn(ctx context.Context, _ *stats.ConnTagInfo) context.Context {
+	return ctx
+}
+func (encodingSeen) HandleConn(context.Context, stats.ConnStats) {}
+func (s encodingSeen) HandleRPC(_ context.Context, st stats.RPCStats) {
+	if h, ok := st.(*stats.InHeader); ok {
+		s.r.sawEncoding(h.Compression)
+	}
+}
+
 // Reset forgets every request accepted so far.
 func (r *Receiver) Reset() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.reqs, r.metrics = nil, nil
+	r.reqs, r.metrics, r.encodings = nil, nil, nil
 }
 
 // Fail makes the receiver refuse every request, or accept them again.
@@ -209,7 +243,24 @@ func (r *Receiver) serveHTTP(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "wrong path or content type", http.StatusBadRequest)
 		return
 	}
-	body, err := io.ReadAll(req.Body)
+	// A receiver unpacks a body that says it is compressed, as OTLP asks.
+	from := io.Reader(req.Body)
+	encoding := req.Header.Get("Content-Encoding")
+	switch encoding {
+	case "":
+	case "gzip":
+		zr, err := gzip.NewReader(req.Body)
+		if err != nil {
+			http.Error(w, "not gzip: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		from = zr
+	default:
+		http.Error(w, "unknown content encoding "+encoding, http.StatusUnsupportedMediaType)
+		return
+	}
+	r.sawEncoding(encoding)
+	body, err := io.ReadAll(from)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
