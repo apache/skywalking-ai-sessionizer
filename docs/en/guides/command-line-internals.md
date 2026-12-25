@@ -410,10 +410,11 @@ One line for the pass:
 [10:12:03] files=306 metrics=41 bytes=47.9MB wire=48.0MB requests=46 paused=0s rejected=0 errors=0 (1.1s)
 ```
 
-`metrics` counts the spooled metrics requests sent, `wire` is what went out, the requests as
-encoded, and `paused` is how long the pass waited for budget under
-`export.otlp.max_bytes_per_minute`. A pass with errors exits non-zero; the files whose requests
-failed are not recorded as sent and go again on the next pass. See
+`metrics` counts the spooled metrics requests sent, `wire` is what went out, the bytes of the
+requests after `export.otlp.compression`, without the transport's own framing and headers, and
+`paused` is how long the pass waited for budget under `export.otlp.max_bytes_per_minute`, which
+counts the requests before they are compressed. A pass with errors exits non-zero; the files whose
+requests failed are not recorded as sent and go again on the next pass. See
 [Export over OpenTelemetry](../setup/export-otlp.md).
 
 A session goes to the endpoint, the configured service name and the instance it was first sent

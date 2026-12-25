@@ -115,6 +115,7 @@ export:
     protocol: grpc
     endpoint: ""
     tls: false
+    compression: none
     service_name: ""
     instance_id: ""
     layer: AI_AGENT
@@ -130,12 +131,13 @@ export:
 | `protocol` | `grpc` | `grpc`, or `http` with a protobuf body. |
 | `endpoint` | empty | For `grpc`, `host:port`, such as the SkyWalking OAP's `127.0.0.1:11800`. For `http`, a base URL, such as `http://127.0.0.1:12800`. Empty sends nothing. |
 | `tls` | `false` | For `grpc`, connect with TLS. For `http`, the URL's scheme decides. |
+| `compression` | `none` | `none`, or `gzip` to compress every request. The receiver has to accept it. |
 | `service_name` | empty | The service every record belongs to. Empty means the agent that produced the session, such as `Claude Code`. |
 | `instance_id` | empty | Who is sending, such as a name or an email address. Empty means `user@host`. |
 | `layer` | `AI_AGENT` | The layer the receiver puts the service in. |
 | `headers` | none | Sent with every request, such as `Authorization`. |
 | `batch_bytes` | `8388608` | The most file bytes in one request, 8 MiB. A larger file goes alone. |
-| `max_bytes_per_minute` | `0` | A limit on bytes sent per minute. `0` is no limit. |
+| `max_bytes_per_minute` | `0` | A limit on the bytes of requests per minute, counted before they are compressed. `0` is no limit. |
 | `logs` | `true` | Send the collected files and rounds. |
 | `metrics` | `true` | Send the metrics. `logs` or `metrics` must be on. |
 | `judgments` | `false` | Send the closed [judge runs](judge.md), with the logs and only while `logs` is on. A run not sent while it is off is sent once it is on. |

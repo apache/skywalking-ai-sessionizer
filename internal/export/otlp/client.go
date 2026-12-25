@@ -19,6 +19,7 @@ package otlp
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -28,6 +29,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
@@ -36,7 +38,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	grpcgzip "google.golang.org/grpc/encoding/gzip"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/stats"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
@@ -65,6 +69,15 @@ const (
 	ProtocolHTTP = "http"
 )
 
+// How a request's bytes travel. OTLP defines both and leaves the default to
+// each exporter; none is the default of asz. A landed file is sent as text,
+// and text is most of a request: in a measured sample of 324 landed files,
+// 284 MB, gzip left 31% of the bytes.
+const (
+	CompressionNone = "none"
+	CompressionGzip = "gzip"
+)
+
 // Client delivers logs requests to one receiver.
 type Client interface {
 	// Export sends one request and returns how many records the receiver
@@ -75,6 +88,11 @@ type Client interface {
 	// ExportMetrics sends one request, with the same rules, counting data
 	// points.
 	ExportMetrics(req *collmetricspb.ExportMetricsServiceRequest) (int64, error)
+	// Sent is how many bytes of requests went out since the client was
+	// opened, as they travelled: after compression, and without the framing
+	// and headers of the transport. A request that never reached a
+	// connection adds nothing.
+	Sent() int64
 	Close() error
 }
 
@@ -94,6 +112,8 @@ type Options struct {
 	TLS bool
 	// Timeout bounds one request. The default is 60 seconds.
 	Timeout time.Duration
+	// Compression is none or gzip. Empty means none.
+	Compression string
 }
 
 // NewClient opens a client for the transport the options name. A gRPC
@@ -105,6 +125,11 @@ func NewClient(o Options) (Client, error) {
 	}
 	if o.Timeout <= 0 {
 		o.Timeout = 60 * time.Second
+	}
+	switch o.Compression {
+	case "", CompressionNone, CompressionGzip:
+	default:
+		return nil, fmt.Errorf("otlp: unknown compression %q, want none or gzip", o.Compression)
 	}
 	switch o.Protocol {
 	case ProtocolGRPC, "":
@@ -124,6 +149,22 @@ type grpcClient struct {
 	metrics collmetricspb.MetricsServiceClient
 	headers map[string]string
 	timeout time.Duration
+	sent    *sentBytes
+}
+
+// sentBytes counts the messages a gRPC connection sends. Only gRPC knows the
+// size of a message it compressed, and it tells a stats handler.
+type sentBytes struct{ n atomic.Int64 }
+
+func (*sentBytes) TagRPC(ctx context.Context, _ *stats.RPCTagInfo) context.Context { return ctx }
+func (*sentBytes) TagConn(ctx context.Context, _ *stats.ConnTagInfo) context.Context {
+	return ctx
+}
+func (*sentBytes) HandleConn(context.Context, stats.ConnStats) {}
+func (s *sentBytes) HandleRPC(_ context.Context, st stats.RPCStats) {
+	if out, ok := st.(*stats.OutPayload); ok {
+		s.n.Add(int64(out.CompressedLength))
+	}
 }
 
 func newGRPC(o Options) (Client, error) {
@@ -134,12 +175,20 @@ func newGRPC(o Options) (Client, error) {
 	if o.TLS {
 		creds = credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12})
 	}
-	conn, err := grpc.NewClient(o.Endpoint, grpc.WithTransportCredentials(creds), grpc.WithUserAgent("asz"))
+	sent := &sentBytes{}
+	dial := []grpc.DialOption{grpc.WithTransportCredentials(creds), grpc.WithUserAgent("asz"), grpc.WithStatsHandler(sent)}
+	if o.Compression == CompressionGzip {
+		// The compressor is gRPC's own, and the call names its encoding. A
+		// server without a gzip decompressor answers Unimplemented: a Go one
+		// has to import grpc's encoding/gzip package.
+		dial = append(dial, grpc.WithDefaultCallOptions(grpc.UseCompressor(grpcgzip.Name)))
+	}
+	conn, err := grpc.NewClient(o.Endpoint, dial...)
 	if err != nil {
 		return nil, fmt.Errorf("otlp: %w", err)
 	}
 	return &grpcClient{conn: conn, logs: collogspb.NewLogsServiceClient(conn), metrics: collmetricspb.NewMetricsServiceClient(conn),
-		headers: o.Headers, timeout: o.timeout()}, nil
+		headers: o.Headers, timeout: o.timeout(), sent: sent}, nil
 }
 
 func (o Options) timeout() time.Duration {
@@ -184,14 +233,34 @@ func (c *grpcClient) ExportMetrics(req *collmetricspb.ExportMetricsServiceReques
 	return resp.GetPartialSuccess().GetRejectedDataPoints(), nil
 }
 
+func (c *grpcClient) Sent() int64 { return c.sent.n.Load() }
+
 func (c *grpcClient) Close() error { return c.conn.Close() }
 
 // httpClient posts each request to the receiver's /v1/logs or /v1/metrics.
 type httpClient struct {
 	base    string
 	headers map[string]string
+	gzip    bool
 	http    *http.Client
+	sent    atomic.Int64
 }
+
+// countedBody is a request's body that counts what the transport reads from
+// it. The transport reads a body only to send it, so a request that found no
+// connection counts nothing, and one sent a second time counts twice.
+type countedBody struct {
+	r *bytes.Reader
+	n *atomic.Int64
+}
+
+func (b countedBody) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	b.n.Add(int64(n))
+	return n, err
+}
+
+func (countedBody) Close() error { return nil }
 
 func newHTTP(o Options) (Client, error) {
 	if !strings.HasPrefix(o.Endpoint, "http://") && !strings.HasPrefix(o.Endpoint, "https://") {
@@ -204,6 +273,7 @@ func newHTTP(o Options) (Client, error) {
 	return &httpClient{
 		base:    strings.TrimRight(o.Endpoint, "/"),
 		headers: o.Headers,
+		gzip:    o.Compression == CompressionGzip,
 		http:    &http.Client{Transport: ownTransport(), Timeout: o.timeout(), CheckRedirect: noRedirect},
 	}, nil
 }
@@ -268,11 +338,32 @@ func (c *httpClient) post(url string, req proto.Message) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("otlp: %w", err)
 	}
-	hr, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+	if c.gzip {
+		var packed bytes.Buffer
+		zw := gzip.NewWriter(&packed)
+		if _, err := zw.Write(body); err != nil {
+			return nil, fmt.Errorf("otlp: %w", err)
+		}
+		if err := zw.Close(); err != nil {
+			return nil, fmt.Errorf("otlp: %w", err)
+		}
+		body = packed.Bytes()
+	}
+	hr, err := http.NewRequest(http.MethodPost, url, nil)
 	if err != nil {
 		return nil, err
 	}
+	// net/http sets these three itself only for a body of a type it knows.
+	// Without the length the request would go out chunked, and without
+	// GetBody it could not be sent again on a new connection.
+	hr.ContentLength = int64(len(body))
+	hr.GetBody = func() (io.ReadCloser, error) { return countedBody{bytes.NewReader(body), &c.sent}, nil }
+	hr.Body, _ = hr.GetBody()
 	hr.Header.Set("Content-Type", "application/x-protobuf")
+	if c.gzip {
+		// The header OTLP asks for, so a receiver knows to unpack the body.
+		hr.Header.Set("Content-Encoding", "gzip")
+	}
 	hr.Header.Set("User-Agent", "asz")
 	for k, v := range c.headers {
 		hr.Header.Set(k, v)
@@ -329,6 +420,8 @@ func (c *httpClient) post(url string, req proto.Message) ([]byte, error) {
 	}
 	return nil, fmt.Errorf("otlp: %s answered %s with %s, not an OTLP response; nothing is recorded as sent", url, resp.Status, media)
 }
+
+func (c *httpClient) Sent() int64 { return c.sent.Load() }
 
 func (c *httpClient) Close() error {
 	c.http.CloseIdleConnections()

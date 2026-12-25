@@ -145,6 +145,16 @@
   A receiver that shows `why` from a landed file itself shows the code until it has the table. See
   [Dropped](../formats/session-data.md#dropped).
 
+## Export
+
+- `export.otlp.compression: gzip` compresses every request, over gRPC and over HTTP. The default is
+  `none`, as before. A landed file is sent as text: in one measured sample, 324 landed files of
+  284 MB, gzip left 31% of the bytes. The receiver has to accept compressed requests. See
+  [OTLP Records](../formats/otlp.md).
+- `wire=` on the line of `asz push` is the size of the requests that went out, after compression. A
+  request that never reached a connection no longer counts. `max_bytes_per_minute` still counts
+  requests before compression.
+
 ## Conversation view
 
 - A tool call that shares a record with the agent's text reads as its arguments in asz.view, on the

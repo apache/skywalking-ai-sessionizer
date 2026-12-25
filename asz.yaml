@@ -292,6 +292,12 @@ export:
     # For grpc, connect with TLS, verified against the system's roots. For
     # http, the scheme of the endpoint decides.
     tls: false
+    # How a request's bytes travel: none, or gzip. A landed file is sent as
+    # text, and gzip left 31% of the bytes of a measured sample, 324 landed
+    # files of 284 MB. The receiver has to accept it: OTLP requires that, but
+    # some receivers do not, and a push to one fails. batch_bytes and
+    # max_bytes_per_minute count the bytes before they are compressed.
+    compression: none
     # The service every record is attributed to. Empty means the runtime
     # that produced each session, read off its landed header: "Claude Code"
     # for claude-code-local, "Mock Agent" for mock. One service per kind of
@@ -315,9 +321,10 @@ export:
     # this is sent alone. 8 MiB keeps a request under the 10 MiB the OAP's
     # HTTP server accepts.
     batch_bytes: 8388608
-    # At most this many bytes on the wire per minute, for the first push
-    # of a large history: a pass waits before a request until a minute's
-    # budget covers it. 0 means no limit.
+    # At most this many bytes of encoded requests per minute, counted before
+    # they are compressed, for the first push of a large history: a pass
+    # waits before a request until a minute's budget covers it. With gzip, a
+    # limited push sends less than the limit. 0 means no limit.
     max_bytes_per_minute: 0
     # The two things a push sends, each on its own switch: the landed files
     # and rounds as OTLP logs, and the metrics spool. A receiver that takes
