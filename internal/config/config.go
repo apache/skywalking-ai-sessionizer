@@ -499,9 +499,10 @@ type OTLP struct {
 	// under the 10 MiB the OAP's HTTP server accepts, and well under the
 	// 50 MB its gRPC server accepts.
 	BatchBytes int64 `yaml:"batch_bytes"`
-	// MaxBytesPerMinute caps what asz push puts on the wire per minute. A
-	// pass waits before a request until a minute's budget holds it. Zero,
-	// the default, is no limit.
+	// MaxBytesPerMinute caps the encoded requests asz push sends per minute,
+	// counted before they are compressed, so with gzip a limited push sends
+	// less than the limit. A pass waits before a request until a minute's
+	// budget holds it. Zero, the default, is no limit.
 	MaxBytesPerMinute int64 `yaml:"max_bytes_per_minute"`
 	// Logs and Metrics switch the two things a push sends: the landed
 	// files and rounds as OTLP logs, and the metrics spool. Both are on

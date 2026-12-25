@@ -118,11 +118,12 @@ type Pusher struct {
 	// request this pass has derived and not sent yet.
 	BeforeSend func() error
 
-	// MaxBytesPerMinute caps what goes on the wire: a pass waits before a
-	// request until a minute's budget, refilled continuously, holds the
-	// request's size. Zero, the default, is no limit. A first push of a
-	// large history is what it is for: 800 MB of landed files would
-	// otherwise go out as fast as the receiver takes them.
+	// MaxBytesPerMinute caps the encoded requests, counted before they are
+	// compressed: a pass waits before a request until a minute's budget,
+	// refilled continuously, holds the request's size. With gzip, a limited
+	// push therefore sends less than the limit. Zero, the default, is no
+	// limit. A first push of a large history is what it is for: 800 MB of
+	// landed files would otherwise go out as fast as the receiver takes them.
 	MaxBytesPerMinute int64
 	Now               func() time.Time
 	// Sleep is how the pass waits. The tests replace it with a clock.
@@ -135,7 +136,7 @@ type Pusher struct {
 type Stats struct {
 	Files    int
 	Bytes    int64
-	Wire     int64 // bytes on the wire, requests as encoded
+	Wire     int64 // bytes of requests that went out, after compression
 	Requests int
 	// Metrics is how many spooled metrics requests were sent.
 	Metrics int
@@ -313,6 +314,8 @@ func (p *Pusher) Pass() (*Stats, error) {
 		}
 	}
 	st := &Stats{}
+	before := p.Client.Sent()
+	defer func() { st.Wire = p.Client.Sent() - before }()
 	state, err := loadState(p.statePath())
 	if err != nil {
 		return nil, err
@@ -445,11 +448,9 @@ func (p *Pusher) pushSpool(b *batch) {
 			st.Errors = append(st.Errors, err)
 			return
 		}
-		size := int64(proto.Size(&req))
-		st.Paused += p.limit.take(size)
+		st.Paused += p.limit.take(int64(proto.Size(&req)))
 		rejected, err := p.Client.ExportMetrics(&req)
 		st.Requests++
-		st.Wire += size
 		st.Rejected += rejected
 		if err != nil {
 			st.Errors = append(st.Errors, fmt.Errorf("%s: %w", rel, err))
@@ -916,11 +917,9 @@ func (b *batch) flush() error {
 		return err
 	}
 	req := &collogspb.ExportLogsServiceRequest{ResourceLogs: b.groups}
-	size := int64(proto.Size(req))
-	b.st.Paused += b.p.limit.take(size)
+	b.st.Paused += b.p.limit.take(int64(proto.Size(req)))
 	rejected, err := b.p.Client.Export(req)
 	b.st.Requests++
-	b.st.Wire += size
 	b.st.Rejected += rejected
 	pending := b.pending
 	b.groups, b.byKey, b.bytes, b.pending = nil, nil, 0, nil

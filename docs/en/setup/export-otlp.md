@@ -20,7 +20,7 @@ if the receiver needs one. [Configuration](configuration.md#export) lists every 
 
 To send fewer bytes, set `compression: gzip`. A collected file is text, and in one measured
 sample, 324 collected files of 284 MB, gzip left 31% of the bytes. The receiver has to accept
-compressed requests.
+compressed requests. OTLP requires that, but some receivers do not, and a push to one fails.
 
 `asz collect` and `asz server` then send what is new after every collection. `asz push` sends
 everything not sent yet, and exits. Each file is sent once.
@@ -71,11 +71,15 @@ export:
     max_bytes_per_minute: 10485760   # 10 MiB
 ```
 
+The limit counts requests before they are compressed. With `compression: gzip`, asz sends less than
+the limit.
+
 ## Receiver limits
 
 A request carries up to 8 MiB, `batch_bytes`, and a single larger file goes in a request of its
 own. The SkyWalking OAP accepts that. An OpenTelemetry Collector accepts only 4 MiB over gRPC unless
-its receiver sets `max_recv_msg_size_mib`, as below.
+its receiver sets `max_recv_msg_size_mib`, as below. `compression: gzip` does not help with such a
+limit, because a receiver applies it to the size after decompression too.
 
 ## See what a receiver gets
 

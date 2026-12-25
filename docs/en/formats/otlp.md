@@ -91,13 +91,16 @@ logs receiver reads it.
 carries its message compressed, and an HTTP request carries a compressed body with
 `Content-Encoding: gzip`, both as OTLP defines them. The request inside is the same, so a receiver
 that unpacks it stores the same files and checks the same digests. A file is sent as text: in one
-measured sample, 324 landed files of 284 MB, gzip left 31% of the bytes. `batch_bytes` and
-`max_bytes_per_minute` count a file's bytes before they are compressed, so a request holds the same
-files either way. Whether a receiver takes compressed requests is the receiver's to say. The OAP
-takes them on both transports. This was measured on the OAP's own server classes at commit
-`872b2871`, with a Java client, and not on a whole running OAP with asz. Its HTTP server, with
-its OTLP logs handler, answered 200 to a gzip request and read the request that was sent, 248,020
-bytes carried as 842. Its gRPC server took the same request in a call whose encoding was gzip.
+measured sample, 324 landed files of 284 MB, gzip left 31% of the bytes. Both limits count bytes
+before they are compressed: `batch_bytes` the bytes of the files, so a request holds the same files
+either way, and `max_bytes_per_minute` the whole encoded request. OTLP requires every receiver to
+support gzip, but some still do not. A Go gRPC server that does not import
+`google.golang.org/grpc/encoding/gzip` answers `Unimplemented`, and the push fails with nothing
+recorded as sent. The OAP takes compressed requests on both transports. This was measured on the
+OAP's own server classes at commit `872b2871`, with a Java client, and not on a whole running OAP
+with asz. Its HTTP server, with its OTLP logs handler, answered 200 to a gzip request and read the
+request that was sent, 248,020 bytes carried as 842. Its gRPC server took the same request in a call
+whose encoding was gzip.
 
 `headers` travel with every request on both transports, as gRPC metadata or as HTTP headers,
 which is where an authorization token goes. A receiver that answers with a partial success,
@@ -315,11 +318,12 @@ are counted on the pass line as `rejected`, the file is marked sent, and `push.s
 ## Rate
 
 A first push sends the whole history of the storage root, which can be hundreds of megabytes, as
-fast as the receiver takes it. `export.otlp.max_bytes_per_minute` caps what goes on the wire: a
-pass waits before a request until a minute's budget, refilled continuously and never holding more
-than a minute's worth, covers the request's encoded size. The budget starts full, so a pass that
-sends a few new files never waits, and a request larger than a minute's budget waits for a full
-one and leaves it empty. Zero, the default, is no limit. `asz push` still sends everything
+fast as the receiver takes it. `export.otlp.max_bytes_per_minute` caps the encoded requests, counted
+before they are compressed: a pass waits before a request until a minute's budget, refilled
+continuously and never holding more than a minute's worth, covers the request's encoded size. With
+`compression: gzip`, a limited push therefore sends less than the limit. The budget starts full, so
+a pass that sends a few new files never waits, and a request larger than a minute's budget waits for
+a full one and leaves it empty. Zero, the default, is no limit. `asz push` still sends everything
 before it exits, and the pass line's `paused=` field says how long it waited.
 
 A pass goes session by session, the session landed first going first: its files, then its
@@ -349,3 +353,5 @@ The receiver's limit must cover the largest single request. The OAP accepts 50 M
 10 MiB over HTTP by default. An OpenTelemetry Collector accepts 4 MiB over gRPC and 20 MiB over
 HTTP unless its receiver is configured otherwise, so its gRPC receiver needs
 `max_recv_msg_size_mib` raised, as the example in [Export over OpenTelemetry](../setup/export-otlp.md#see-what-a-receiver-gets) does.
+Setting `compression: gzip` does not get a request under such a limit, because OTLP has a receiver
+apply its limit after decompression too.

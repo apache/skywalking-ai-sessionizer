@@ -117,6 +117,57 @@ func TestACompressedBodyIsSmallerOnTheWire(t *testing.T) {
 	}
 }
 
+// A pass reports the bytes that went out, not the size of its requests before
+// they were compressed: the receiver counts the same number, over both
+// transports. A request that reached no receiver counts nothing.
+func TestAPassReportsTheBytesThatWentOut(t *testing.T) {
+	for _, protocol := range []string{otlp.ProtocolGRPC, otlp.ProtocolHTTP} {
+		wire := map[string]int64{}
+		for _, compression := range []string{otlp.CompressionNone, otlp.CompressionGzip} {
+			z, _ := zoneWithOneSession(t)
+			rcv := startReceiver(t)
+			o := rcv.Options(protocol)
+			o.Compression = compression
+			c, err := otlp.NewClient(o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = c.Close() })
+			p := &otlp.Pusher{Zone: z, Client: c, Version: "test", ServiceName: "Claude Code"}
+			st, err := p.Pass()
+			if err != nil || len(st.Errors) != 0 || st.Requests == 0 {
+				t.Fatalf("%s %s: requests=%d, err %v %v", protocol, compression, st.Requests, err, st.Errors)
+			}
+			if st.Wire == 0 || st.Wire != rcv.Received() {
+				t.Errorf("%s %s: the pass reports %d bytes, the receiver got %d", protocol, compression, st.Wire, rcv.Received())
+			}
+			wire[compression] = st.Wire
+			// The next pass has nothing to send, and does not report the
+			// bytes of this one.
+			if st, err = p.Pass(); err != nil || st.Wire != 0 {
+				t.Errorf("%s %s: a pass with nothing to send reports %d bytes, err %v", protocol, compression, st.Wire, err)
+			}
+		}
+		if wire[otlp.CompressionGzip] >= wire[otlp.CompressionNone] {
+			t.Errorf("%s: %d bytes with gzip, %d without", protocol, wire[otlp.CompressionGzip], wire[otlp.CompressionNone])
+		}
+
+		gone, err := otlptest.Start()
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := gone.Client(protocol)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gone.Close()
+		if _, err := c.Export(fileRequest()); err == nil || c.Sent() != 0 {
+			t.Errorf("%s: a request to a closed receiver counts %d bytes, err %v", protocol, c.Sent(), err)
+		}
+		_ = c.Close()
+	}
+}
+
 // A compression the client does not know is refused when the client is
 // made. Sent as it was, the person would believe the requests compressed.
 func TestAnUnknownCompressionIsRefused(t *testing.T) {

@@ -22,6 +22,7 @@
 package otlptest
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -55,7 +56,10 @@ type Receiver struct {
 	// encodings is how each request that arrived was compressed, in order,
 	// accepted or not: "gzip", or empty for none.
 	encodings []string
-	fail      bool
+	// received is how many bytes of requests arrived, before they were
+	// unpacked.
+	received int64
+	fail     bool
 	// throttle makes the receiver ask the sender to slow down, naming
 	// retryAfter over HTTP when it is set.
 	throttle   bool
@@ -121,14 +125,29 @@ func (r *Receiver) Encodings() []string {
 	return append([]string(nil), r.encodings...)
 }
 
+// Received is how many bytes of requests arrived, accepted or not, counted
+// as they travelled: a compressed request counts its compressed size.
+func (r *Receiver) Received() int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.received
+}
+
+func (r *Receiver) sawBytes(n int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.received += int64(n)
+}
+
 func (r *Receiver) sawEncoding(encoding string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.encodings = append(r.encodings, encoding)
 }
 
-// encodingSeen reads the encoding a gRPC call names. The server unpacks the
-// message before a handler runs, so a handler cannot tell.
+// encodingSeen reads the encoding a gRPC call names and the size its message
+// arrived in. The server unpacks the message before a handler runs, so a
+// handler cannot tell.
 type encodingSeen struct{ r *Receiver }
 
 func (encodingSeen) TagRPC(ctx context.Context, _ *stats.RPCTagInfo) context.Context { return ctx }
@@ -137,8 +156,11 @@ func (encodingSeen) TagConn(ctx context.Context, _ *stats.ConnTagInfo) context.C
 }
 func (encodingSeen) HandleConn(context.Context, stats.ConnStats) {}
 func (s encodingSeen) HandleRPC(_ context.Context, st stats.RPCStats) {
-	if h, ok := st.(*stats.InHeader); ok {
-		s.r.sawEncoding(h.Compression)
+	switch in := st.(type) {
+	case *stats.InHeader:
+		s.r.sawEncoding(in.Compression)
+	case *stats.InPayload:
+		s.r.sawBytes(in.CompressedLength)
 	}
 }
 
@@ -146,7 +168,7 @@ func (s encodingSeen) HandleRPC(_ context.Context, st stats.RPCStats) {
 func (r *Receiver) Reset() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.reqs, r.metrics, r.encodings = nil, nil, nil
+	r.reqs, r.metrics, r.encodings, r.received = nil, nil, nil, 0
 }
 
 // Fail makes the receiver refuse every request, or accept them again.
@@ -243,13 +265,19 @@ func (r *Receiver) serveHTTP(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "wrong path or content type", http.StatusBadRequest)
 		return
 	}
+	arrived, err := io.ReadAll(req.Body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	r.sawBytes(len(arrived))
 	// A receiver unpacks a body that says it is compressed, as OTLP asks.
-	from := io.Reader(req.Body)
+	from := io.Reader(bytes.NewReader(arrived))
 	encoding := req.Header.Get("Content-Encoding")
 	switch encoding {
 	case "":
 	case "gzip":
-		zr, err := gzip.NewReader(req.Body)
+		zr, err := gzip.NewReader(from)
 		if err != nil {
 			http.Error(w, "not gzip: "+err.Error(), http.StatusBadRequest)
 			return

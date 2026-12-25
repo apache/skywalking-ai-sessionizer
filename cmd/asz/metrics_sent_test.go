@@ -92,6 +92,55 @@ func TestPushDerivesWhatACollectionWithNoEndpointLeft(t *testing.T) {
 	}
 }
 
+// export.otlp.compression reaches the requests asz push sends, and its line
+// reports the size they were sent in. A setting that was read and went no
+// further would send plain requests with nothing to show it.
+func TestPushCompressesWhatTheConfigurationAsks(t *testing.T) {
+	for _, protocol := range []string{otlp.ProtocolGRPC, otlp.ProtocolHTTP} {
+		for compression, encoding := range map[string]string{otlp.CompressionNone: "", otlp.CompressionGzip: "gzip"} {
+			t.Run(protocol+" "+compression, func(t *testing.T) {
+				root, _ := scenarioRoot(t, "mcp-calls.yaml")
+				zone := storage.NewZone(root)
+				ref, err := newRefresher(view.New(zone, nil), zone, bothAdapters(root, ""), noMetrics, 2<<20, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(ref.close)
+				if err := ref.pass(); err != nil {
+					t.Fatal(err)
+				}
+				rcv := receiver(t)
+				o := rcv.Options(protocol)
+				file := filepath.Join(t.TempDir(), "asz.yaml")
+				if err := os.WriteFile(file, fmt.Appendf(nil, "storage:\n  root: %q\nexport:\n  otlp:\n    protocol: %s\n    endpoint: %q\n    compression: %s\n",
+					root, protocol, o.Endpoint, compression), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				cfg, err := config.Load(file)
+				if err != nil {
+					t.Fatal(err)
+				}
+				out := stdoutOf(t, func() { err = cmdPush(cfg, config.Adapter{}, false) })
+				if err != nil {
+					t.Fatal(err)
+				}
+				encodings := rcv.Encodings()
+				if len(encodings) == 0 {
+					t.Fatal("asz push sent nothing")
+				}
+				for _, got := range encodings {
+					if got != encoding {
+						t.Fatalf("the requests arrived as %q, want every one %q", encodings, encoding)
+					}
+				}
+				if want := " wire=" + humanBytes(rcv.Received()) + " "; !strings.Contains(out, want) {
+					t.Fatalf("the receiver got %d bytes, and the line does not say%s: %s", rcv.Received(), want, out)
+				}
+			})
+		}
+	}
+}
+
 // A landed file push could not derive fails the command: its metrics were
 // not sent. A receipt that does not match its landed file is one.
 func TestPushFailsWhenAFileCannotBeDerived(t *testing.T) {

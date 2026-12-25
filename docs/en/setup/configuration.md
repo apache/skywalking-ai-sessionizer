@@ -137,7 +137,7 @@ export:
 | `layer` | `AI_AGENT` | The layer the receiver puts the service in. |
 | `headers` | none | Sent with every request, such as `Authorization`. |
 | `batch_bytes` | `8388608` | The most file bytes in one request, 8 MiB. A larger file goes alone. |
-| `max_bytes_per_minute` | `0` | A limit on bytes sent per minute. `0` is no limit. |
+| `max_bytes_per_minute` | `0` | A limit on the bytes of requests per minute, counted before they are compressed. `0` is no limit. |
 | `logs` | `true` | Send the collected files and rounds. |
 | `metrics` | `true` | Send the metrics. `logs` or `metrics` must be on. |
 | `judgments` | `false` | Send the closed [judge runs](judge.md), with the logs and only while `logs` is on. A run not sent while it is off is sent once it is on. |
