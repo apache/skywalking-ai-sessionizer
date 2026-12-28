@@ -145,6 +145,11 @@
   A receiver that shows `why` from a landed file itself shows the code until it has the table. See
   [Dropped](../formats/session-data.md#dropped).
 
+## LangChain receiver
+
+- On Windows, a collection pass no longer fails when it reads a request that is just being put in the
+  inbox. The request was kept, and a later pass collected it.
+
 ## Export
 
 - `export.otlp.compression: gzip` compresses every request, over gRPC and over HTTP. The default is
