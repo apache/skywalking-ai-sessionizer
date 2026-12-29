@@ -169,7 +169,7 @@ func newPusher(cfg *config.Config, zoneRoot string) (*otlp.Pusher, func(), error
 	if o.Endpoint == "" {
 		return nil, func() {}, nil
 	}
-	client, err := otlp.NewClient(otlp.Options{Protocol: o.Protocol, Endpoint: o.Endpoint, Headers: o.Headers, TLS: o.TLS})
+	client, err := otlp.NewClient(otlp.Options{Protocol: o.Protocol, Endpoint: o.Endpoint, Headers: o.Headers, TLS: o.TLS, Compression: o.Compression})
 	if err != nil {
 		return nil, func() {}, fmt.Errorf("push: %w", err)
 	}

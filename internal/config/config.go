@@ -479,6 +479,9 @@ type OTLP struct {
 	// TLS makes the gRPC connection a TLS one, verified against the
 	// system's roots. Over HTTP the scheme of the endpoint decides.
 	TLS bool `yaml:"tls"`
+	// Compression is how a request's bytes travel: none, the default, or
+	// gzip.
+	Compression string `yaml:"compression"`
 	// ServiceName is the service every record is attributed to. Empty means
 	// the runtime the adapter reads, Claude Code for claude-code-local.
 	ServiceName string `yaml:"service_name"`
@@ -496,9 +499,10 @@ type OTLP struct {
 	// under the 10 MiB the OAP's HTTP server accepts, and well under the
 	// 50 MB its gRPC server accepts.
 	BatchBytes int64 `yaml:"batch_bytes"`
-	// MaxBytesPerMinute caps what asz push puts on the wire per minute. A
-	// pass waits before a request until a minute's budget holds it. Zero,
-	// the default, is no limit.
+	// MaxBytesPerMinute caps the encoded requests asz push sends per minute,
+	// counted before they are compressed, so with gzip a limited push sends
+	// less than the limit. A pass waits before a request until a minute's
+	// budget holds it. Zero, the default, is no limit.
 	MaxBytesPerMinute int64 `yaml:"max_bytes_per_minute"`
 	// Logs and Metrics switch the two things a push sends: the landed
 	// files and rounds as OTLP logs, and the metrics spool. Both are on
@@ -879,12 +883,13 @@ func Default() *Config {
 		// derivation reaches back to.
 		Metrics: Metrics{Enabled: boolPtr(true), Lookback: "72h"},
 		Export: Export{OTLP: OTLP{
-			Protocol:   "grpc",
-			Layer:      "AI_AGENT",
-			BatchBytes: 8 << 20,
-			Logs:       boolPtr(true),
-			Metrics:    boolPtr(true),
-			Judgments:  boolPtr(false),
+			Protocol:    "grpc",
+			Compression: "none",
+			Layer:       "AI_AGENT",
+			BatchBytes:  8 << 20,
+			Logs:        boolPtr(true),
+			Metrics:     boolPtr(true),
+			Judgments:   boolPtr(false),
 		}},
 		View:              View{Hide: []string{}},
 		RemoteSnapshotTTL: DefaultRemoteSnapshotTTL,
@@ -1007,6 +1012,9 @@ func Load(path string) (*Config, error) {
 	}
 	if o.TLS {
 		cfg.Export.OTLP.TLS = true
+	}
+	if o.Compression != "" {
+		cfg.Export.OTLP.Compression = o.Compression
 	}
 	if o.ServiceName != "" {
 		cfg.Export.OTLP.ServiceName = o.ServiceName
@@ -1270,6 +1278,9 @@ func (c *Config) Validate() error {
 	}
 	if p := c.Export.OTLP.Protocol; p != "grpc" && p != "http" {
 		return fmt.Errorf("config: export.otlp.protocol is %q, want grpc or http", p)
+	}
+	if z := c.Export.OTLP.Compression; z != "none" && z != "gzip" {
+		return fmt.Errorf("config: export.otlp.compression is %q, want none or gzip", z)
 	}
 	if !c.Export.OTLP.SendLogs() && !c.Export.OTLP.SendMetrics() {
 		return errors.New("config: export.otlp has both logs and metrics off; a push would send nothing")

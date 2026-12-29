@@ -732,3 +732,28 @@ func TestEveryJudgeSettingIsTaken(t *testing.T) {
 		t.Fatalf("references %+v", r)
 	}
 }
+
+// The compression of a push is none unless the file says gzip, and a value
+// the pusher does not know is refused when the file is read. Sent as it
+// was, the person would believe the requests compressed.
+func TestPushCompressionIsReadAndChecked(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "asz.yaml")
+	for written, want := range map[string]string{"": "none", "    compression: none\n": "none", "    compression: gzip\n": "gzip"} {
+		if err := os.WriteFile(path, []byte("export:\n  otlp:\n    endpoint: 127.0.0.1:11800\n"+written), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatalf("%q: %v", written, err)
+		}
+		if cfg.Export.OTLP.Compression != want {
+			t.Errorf("%q was read as %q, want %q", written, cfg.Export.OTLP.Compression, want)
+		}
+	}
+	if err := os.WriteFile(path, []byte("export:\n  otlp:\n    compression: zstd\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "export.otlp.compression") {
+		t.Fatalf("an unknown compression was taken: %v", err)
+	}
+}
