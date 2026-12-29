@@ -18,10 +18,11 @@
 // Package changes defines the workspace change record, changes/1: which
 // files one tool call changed, as a git-style change log.
 //
-// The same shape is written by three producers. The Claude Code plugin
+// The same shape is written by four producers. The Claude Code plugin
 // writes one for every shell command it observed and for every edit inside
 // a subagent. The Claude Code adapter derives one from the patch the runtime
-// records for its own editing tools. A scenario writes one directly. A view
+// records for its own editing tools, and the Codex adapter from the files
+// Codex records for its patch tool. A scenario writes one directly. A view
 // joins each to its step by the tool-use id and shows the hunks, so a reader
 // sees one Changes tab whichever producer wrote the record.
 //
@@ -116,6 +117,7 @@ const (
 // its own editing tools, or the asz plugin.
 const (
 	CapturedByClaudeCode = "claude-code"
+	CapturedByCodex      = "codex"
 	CapturedByASZPlugin  = "asz-plugin"
 )
 

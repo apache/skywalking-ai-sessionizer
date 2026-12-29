@@ -55,7 +55,7 @@ Only the second retention line is said. `asz parse` and `asz push` finish a reti
 progress before they do anything else.
 
 With `retire_after` set, `warning  :` lines follow the retention lines.
-The Kiro line above appears when `kiro-local` is enabled.
+The Kiro line above appears when `kiro-local` is enabled. `codex-local` adds the same line for Codex.
 For `claude-code-local`, asz reports what it could inspect in Claude Code's settings.
 It says that effective retention was not determined. It also warns when `retire_after` is shorter
 than the inspected `cleanupPeriodDays` or the reported default of 30 days.

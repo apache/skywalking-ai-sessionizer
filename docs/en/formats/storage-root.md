@@ -650,7 +650,7 @@ a skeleton keeps no records to re-cut.
 removed, its metadata too, and a marker keeps it from ever being collected again. That holds even
 when its runtime resumes it, so set `retire_after` longer than the runtime keeps its own history.
 Claude Code's `cleanupPeriodDays` defaults to 30 days. This alone does not establish how long it
-keeps a session. A session whose transcript Claude Code removed cannot be resumed. Kiro keeps its sessions until a person or Kiro Crew deletes them. A LangChain
+keeps a session. A session whose transcript Claude Code removed cannot be resumed. Kiro keeps its sessions until a person or Kiro Crew deletes them. Codex keeps a thread's file until it is deleted. A LangChain
 conversation has no source of its own. asz alone gives it a lifetime.
 
 When `retire_after` is set, asz compares it with an **inspected value** for Claude Code.
@@ -685,7 +685,7 @@ retention was not determined.
 
 asz also warns when `retire_after` is shorter than the inspected value or the reported default.
 The comparison says that a session resumed after it is retired is not collected.
-Kiro warns for any `retire_after`. LangChain has no source and gets no warning.
+Kiro and Codex warn for any `retire_after`. LangChain has no source and gets no warning.
 These lines appear at startup, in `asz sources`, and in the list page's refresh status.
 The first pass also writes them to standard error. Later passes do not repeat them.
 With `retire_after` off, none of these lines is shown.
@@ -746,7 +746,7 @@ with it.
 
 Nothing of a retired session is written again. Each collector passes it over before it makes a
 directory: Claude Code's transcripts, child agents and workflows, the plugin's records, Kiro's
-sessions and their sub-executions, and provider bodies. A LangSmith run whose conversation is
+sessions and their sub-executions, Codex's threads, and provider bodies. A LangSmith run whose conversation is
 retired is not collected and never waits for another. The metrics deriver and the parser do nothing
 for it, and `asz push` sends none of its files or rounds; its waiting requests still go. `asz repack`
 refuses a root that holds a retired session, since a new root without the marker would collect it

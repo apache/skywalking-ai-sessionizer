@@ -152,6 +152,64 @@
   tool calls shared a record with text, and 3 of 109,397 Claude Code ones. A queued command still reads
   as its prompt. See [asz.view](../formats/asz-view.md).
 
+## Codex
+
+- `codex-local` collects the threads Codex writes on this machine, with nothing to configure in
+  Codex. It is on by default, reads `CODEX_HOME` or `~/.codex`, and does nothing where Codex is not
+  installed. A session is the thread a person started and every thread Codex started under it, each
+  a stream, and is named by the name Codex's index gives that first thread, or until it gives one by the first line of what the person first typed. Measured on 754 thread files of Codex 0.145 to 0.174, 167,362 records. See
+  [Codex](../setup/codex.md) and the [Codex adapter](../adapters/codex.md).
+- A thread is collected while its file is plain. Codex compresses a file seven days after its last
+  record, and asz does not read a compressed file: it counts it, as it counts a thread a person
+  archived and the threads that one started. `asz sources` and a pass say how many.
+- What a person typed is read from the item Codex's interface showed, in a thread a person started.
+  The message Codex sent the model holds the same words among text the runtime wrote, and is landed
+  whole.
+- A call that started an agent is joined to the thread it started. A turn an error ended is an
+  `error.api` step. An encrypted thought is not landed: its size is named in `dropped`, with the new
+  reason `provider_encrypted`, and its summary is the `thinking` step.
+- A call a script made inside Codex's `exec` tool is a `tool` step: a command, a call to an MCP
+  server, a file change, a search. It is read from the item the interface showed, the only record
+  of it, with whether it failed. The files a nested patch changed are a `changes/1` record beside
+  its result, `captured_by: codex`, so the Changes of a Codex conversation are counted and shown.
+- A thread Codex starts by itself to review a step is a stream of its session, joined through the
+  thread its own header names. What each review decided is a `control.permission` step of that
+  stream, and the new `decides` relation joins it to the call it was about. No record names that
+  call, so the join is an inference from times, `strong_inference`: the call is the one of the
+  starting thread that was waiting for its result when the review answered. Of 3,599 measured
+  decisions 3,586 are joined, and each of the other 13 is an open `decided_step` reference. The
+  command of a script a decision was about is not joined.
+- A command a person declined is a step of a Codex conversation, read as failed, and a
+  `control.permission` step beside it. Its item is the call and the decision at once, so `decides`
+  joins the two as `exact_unique`: assembly joins a decision to a call written in the same record
+  before it compares any time. A command a person ran with an exclamation mark is a
+  `control.command` step, and no `tool` step. Measured once each, on Codex 0.180.
+- A Codex agent that finished reports to the thread that started it. The notice Codex writes there,
+  a `SubAgentActivity` item of kind `completed`, and the note with what the agent sent back, an
+  `agent_message`, are each a `runtime.notification` step, joined to the agent's stream by a
+  `reports` relation as `exact_unique`. The note names its author by path, and the header of the
+  agent's thread holds the same path, so each answer is joined to its own thread when several
+  agents are at work. The task an agent was given is a `context.injection` step of the agent's
+  thread. It is encrypted, so the note holds its size and not its text. Measured on Codex 0.180, 6
+  threads a call started in 3 sessions.
+- A thread a Codex call started no longer shows steps of the thread that made the call. Codex begins
+  such a thread's file with a copy of that thread's history, and the header says where the thread's
+  own records begin, `subagent_history_start_ordinal`. A copy is landed whole and is no step. Before,
+  each such thread held a second system prompt and a turn it never ran, ended as aborted. Measured
+  on Codex 0.180, 6 threads in 3 sessions, 113 copied lines. The place is read from 0.180 on: an
+  earlier Codex gave one past the file's end for 159 of 384 measured threads.
+- Codex 0.180 writes an event for each response of a review, `raw_response_completed`, in the thread
+  that asked. It is kept whole and is no step, where each one would have been a notice. Measured on 8
+  thread files of that version.
+- The index holds 32 flags for a record, where it held 16, for the new `permission` flag. Its schema
+  changed, so an index is built again from the landed files on the first pass.
+- No model call is written for Codex, since no item names the response it came from. So no token
+  metric is derived, and the counts stay on each usage record.
+- `codex-local` never collects a session that started inside the storage root, which is a judge
+  evaluator's, and asz server judges a Codex session it collected.
+- `asz glossary codex/1` gives Codex's words for the model's, and `-terms native` shows them. See the
+  [Codex glossary](../adapters/codex-glossary.md).
+
 ## Release
 
 - The binaries build with golang.org/x/net 0.62.0, golang.org/x/sys 0.49.0 and golang.org/x/text

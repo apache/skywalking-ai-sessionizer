@@ -31,6 +31,7 @@ import (
 var glossaryPages = map[string]string{
 	"claude-code/1": "claude-code-glossary.md",
 	"kiro/1":        "kiro-glossary.md",
+	"codex/1":       "codex-glossary.md",
 	"langsmith/1":   "langsmith-glossary.md",
 }
 

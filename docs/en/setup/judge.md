@@ -248,7 +248,7 @@ first turned on for the root, so turning it on never judges history. One automat
 and at most `runs_per_day` are admitted in any 24 hours, failed and stopped ones included. A run that did
 not close `complete` is judged again only after something new is collected for its conversation.
 
-The server judges what `claude-code-local` and `kiro-local` collect, with `judge.plan`. It does not
+The server judges what `claude-code-local`, `kiro-local` and `codex-local` collect, with `judge.plan`. It does not
 start when `idle_after` is under 10 minutes, when `max_steps` or `run_timeout` is 0, when the plan has a
 `reference` or `divergence` stage or gives a stage to `kiro-cli`, or over a scenario root. A server that
 makes one pass judges nothing on its own.
@@ -298,6 +298,8 @@ runs without `OTEL_LOG_RAW_API_BODIES`, so it writes no provider bodies.
 `kiro-cli` keeps every session it runs in Kiro's history, by directory, so a `kiro-cli` stage leaves its
 session there. `kiro-local` never collects a session that worked inside the storage root, where a stage
 runs, whatever its include and exclude settings, so asz does not collect its own judge sessions.
+`codex` runs with `--ephemeral`, which keeps no session. `codex-local` leaves out a session that
+started inside the storage root all the same, as a second wall.
 
 An API evaluator is called by asz itself:
 

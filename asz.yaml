@@ -245,6 +245,32 @@ adapters:
       interval: 10m
       max_delta_bytes: 2097152
 
+  # The thread files Codex writes: one file for each thread, the thread a
+  # person started and every thread started under it. A file Codex compressed
+  # and a thread a person archived are counted and reported, not collected,
+  # and neither is what such a thread left behind: a session is collected
+  # with its first thread or not at all.
+  # On by default because it costs nothing where Codex is not installed.
+  - name: codex-local
+    enabled: true
+
+    # Codex's home, the directory that holds its sessions directory. Leave
+    # empty for CODEX_HOME, and for ~/.codex when that is not set, which is
+    # where Codex itself looks. Set it to collect from a copy.
+    source_root: ""
+
+    # Session filters, judged by the working directory in the header of the
+    # thread a person started. A path ending in /** matches that directory
+    # and everything beneath it; anything else is a glob over the whole path.
+    include: []
+    exclude:
+      - /private/tmp/**
+
+    collector:
+      mode: watch
+      interval: 10m
+      max_delta_bytes: 2097152
+
 parse:
   # The largest round file the parser writes, in bytes. A round travels
   # whole as one log record, so it is cut at the same budget as a landed

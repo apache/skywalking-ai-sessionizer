@@ -29,6 +29,7 @@ import (
 	"syscall"
 
 	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/claudecode"
+	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/codex"
 	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/kiro"
 	"github.com/apache/skywalking-ai-sessionizer/internal/config"
 	"github.com/apache/skywalking-ai-sessionizer/internal/judge"
@@ -139,13 +140,15 @@ func (s *stopsInOrder) onSignal(closeClient func()) {
 
 // originOf says whether a session worked inside the storage root: a Claude
 // Code session never does, since claude writes no session as an evaluator;
-// a Kiro session is read from its landed header.
+// a Kiro session and a Codex session are read from their landed headers.
 func originOf(zone *storage.Zone, session string) (string, error) {
 	switch dialectOf(zone, session) {
 	case claudecode.Dialect:
 		return kiro.OriginOutside, nil
 	case kiro.Dialect:
 		return kiro.LandedOrigin(zone, session)
+	case codex.Dialect:
+		return codex.LandedOrigin(zone, session)
 	}
 	return kiro.OriginUnknown, nil
 }
