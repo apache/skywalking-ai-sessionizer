@@ -189,6 +189,11 @@ func (b *builder) emitCall(c *providerCall, parent string) {
 		for _, blk := range b.blocksOf(f) {
 			switch blk.Kind {
 			case index.BlockText:
+				if f.Flags.Has(index.FlagPermission) {
+					// The response is a decision, and the decision is
+					// its step. See emitControlSteps.
+					continue
+				}
 				id := sessionflow.RefID("msg", blockRef(f, blk.Ord))
 				b.node(sessionflow.Node{
 					Entity: sessionflow.Entity{ID: id}, Kind: kind, Parent: c.NodeID,

@@ -103,6 +103,7 @@ typed relation carrying its own correlation quality. Cross-stream flow is never 
 | `retries` | an attempt → the attempt it replaced |
 | `cancels` | an interruption → the operation it ended |
 | `input_of` | a record → the provider call whose input it was part of |
+| `decides` | a permission decision → the step it was made about |
 
 Each name is a verb, so an edge reads as a sentence from its start to its end.
 

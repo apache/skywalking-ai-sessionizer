@@ -118,6 +118,7 @@ var glossary = model.NewGlossary(Dialect,
 	model.Term{Unified: model.RelCancels, Native: "toolUseResult.interrupted", Where: "a tool result",
 		Note: "not read, so asz writes no cancels relation today"},
 	model.Term{Unified: model.RelInputOf, Note: "unavailable; the serialized provider request is not written locally"},
+	model.Term{Unified: model.RelDecides, Note: "not written: asz emits no control.permission step for Claude Code today"},
 
 	// ---- qualification; all of it is this project's judgement ----
 	model.Term{Unified: model.ExactUnique, Note: "an identifier matched exactly one candidate"},

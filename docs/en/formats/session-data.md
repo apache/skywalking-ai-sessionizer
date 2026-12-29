@@ -79,7 +79,7 @@ is a directory with one file per body, and each record names its own file.
 | `journal` | a workflow run's journal | one record per event, `from: runtime`, with `child` and `batch`; a `child_result` flag on the record that returns a child's value | `agent.output` nodes and `ends_with` relations |
 | `workflow_manifest` | a workflow run's manifest | one record with `batch` and `label`, and a `data` part | the run's name |
 | `workflow_script` | the program a workflow ran | one record whose part is `unknown`: the source is a program, not data | nothing; kept because it is part of the session |
-| `changes` | the files the asz Claude Code plugin saw a tool call change, one line per call | one record per observed call, with `id`, `tool` and `time` lifted from it and the line whole as one `data` part, a `changes/1` record; no `from` and no flags, so assembly emits no node for it | nothing in a round; the view joins each to its step by `tool`. A transcript's `Edit` and `Write` results carry the same record as a second `data` part, from the runtime's own patch. See the [Claude Code plugin](../setup/claude-code-plugin.md). |
+| `changes` | the files the asz Claude Code plugin saw a tool call change, one line per call | one record per observed call, with `id`, `tool` and `time` lifted from it and the line whole as one `data` part, a `changes/1` record; no `from` and no flags, so assembly emits no node for it | nothing in a round; the view joins each to its step by `tool`. A transcript's `Edit` and `Write` results carry the same record as a second `data` part, from the runtime's own patch, and so does the result of a patch Codex applied. See the [Claude Code plugin](../setup/claude-code-plugin.md). |
 | `execution` | what the asz Claude Code plugin's hook saw of each call to an MCP server, one line per call, in a file of its own beside the stream's change file | one record per observation, with `id`, `tool` and `time` lifted from it and the line whole as one `data` part, an `execution/1` record; no `from` and no flags, so assembly emits no node for it | nothing in a round; the view joins each to its step by `tool`, and one step can have several. See [Execution records](#execution-records) |
 | `provider_body` | what a model call was sent and what came back: the bodies Claude Code wrote for its provider, one file per body, or a LangChain run's `inputs` and `outputs` | one record per body, with `id` unique in the session (for Claude Code, the body's file name without `.json`; for LangChain, the run id followed by `:request` or `:response`), `run` on a request, `call` on a response, `model`, and the parts described in [Provider bodies](#provider-bodies); no `from` and no flags, so assembly emits no node for it. The header's `src` is `.` and it names no stream | nothing in a round; the view joins each to its call. See [Claude Code Provider Bodies](../setup/claude-code-provider-bodies.md) and [LangChain](../setup/langchain.md) |
 
@@ -161,6 +161,7 @@ source's fields, never by guessing from text or size, so a reader can act on a f
 | `turn_duration` | carries the runtime's own measurement of a turn |
 | `command` | is a command run in line rather than said to the model |
 | `notice` | is the runtime telling the requester about the session itself |
+| `permission` | says what was decided on whether a step may run |
 | `auxiliary` | names a child stream that is a plain model call the agent made inside its own work, not a child agent |
 | `internal_call` | is a model call the framework made for its own purpose, such as a summary, which takes no part in the history of its stream |
 | `turn_call` | is a model call that is a turn of its stream. A LangChain call that carries neither flag has an unknown class, and its history is never compared. Claude Code writes neither: every call its transcript records is a turn call |
@@ -609,6 +610,7 @@ are strings and `bytes` is an integer.
 | --- | --- | --- |
 | `provider_verifies` | a provider verifies it; a reader cannot read it | `claude-code/1` and `kiro/1`, for the signature of a thought |
 | `provider_redacted` | the provider redacted it; a reader cannot read it | `kiro/1`, for a thought the provider returned redacted |
+| `provider_encrypted` | the provider encrypted it; a reader cannot read it | `codex/1`, for a thought, a compaction or a message the provider returned encrypted |
 | `in_earlier_turns` | earlier turns already carry these messages | `langsmith/1`, for the history a turn was given |
 | `in_model_call` | a graph's own run repeats content its model call already carries | `langsmith/1`, for the inputs and outputs of a wrapping run |
 | `not_utf8` | it holds a byte that is not valid UTF-8, which no landed line may hold | the writer, see [Reading a record](#reading-a-record) |

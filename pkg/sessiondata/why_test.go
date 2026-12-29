@@ -34,7 +34,7 @@ func TestEveryReasonHasItsWords(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, code := range []string{
-		sessiondata.WhyProviderVerifies, sessiondata.WhyProviderRedacted,
+		sessiondata.WhyProviderVerifies, sessiondata.WhyProviderRedacted, sessiondata.WhyProviderEncrypted,
 		sessiondata.WhyInEarlierTurns, sessiondata.WhyInModelCall, sessiondata.WhyNotUTF8,
 	} {
 		text := sessiondata.WhyText(code)

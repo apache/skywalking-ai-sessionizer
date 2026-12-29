@@ -143,6 +143,14 @@ const (
 	RelCancels = "cancels"
 	// RelInputOf: a record -> the provider call whose input it was part of.
 	RelInputOf = "input_of"
+	// RelDecides: a permission decision -> the step it was made about.
+	//
+	// The decision can lie in another stream than the step: a runtime can
+	// ask a reviewer that works in a stream of its own. The step stays where
+	// it ran, and the decision where it was made. It is an inference then,
+	// since no record names both. It is exact where one record is the step
+	// and the decision at once, as for a call a person declined.
+	RelDecides = "decides"
 )
 
 // Correlation quality - the qualification on every join between two records.

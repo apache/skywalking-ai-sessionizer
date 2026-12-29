@@ -123,6 +123,34 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+// Every flag survives the round trip, the ones past the sixteenth bit too:
+// the entry kept two bytes of flags until a seventeenth flag needed a third.
+func TestEveryFlagSurvivesTheRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	ix := build(t)
+	all := ^index.Flags(0)
+	ix.Entries[0].Flags = all
+	ix.Entries[1].Flags = index.FlagPermission
+	if err := ix.Write(dir); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := index.Load(dir, "sess-1")
+	if err != nil || !ok {
+		t.Fatalf("Load: ok=%v err=%v", ok, err)
+	}
+	if got.Entries[0].Flags != all || got.Entries[1].Flags != index.FlagPermission {
+		t.Errorf("flags: %b and %b", got.Entries[0].Flags, got.Entries[1].Flags)
+	}
+	if index.FlagPermission <= 1<<15 {
+		t.Errorf("FlagPermission = %b: the test no longer reaches past sixteen bits", index.FlagPermission)
+	}
+	for i := range ix.Entries {
+		if got.Entries[i] != ix.Entries[i] {
+			t.Errorf("entry %d:\n got %+v\nwant %+v", i, got.Entries[i], ix.Entries[i])
+		}
+	}
+}
+
 func TestLoadRejectsForeignAndStale(t *testing.T) {
 	dir := t.TempDir()
 	// A missing index is not an error - the index is derived, so the caller

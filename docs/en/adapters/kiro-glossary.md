@@ -21,7 +21,7 @@ asz conversation -terms native ID   talk · executionId · tool_call and tool_re
 asz conversation -terms both ID     run  (executionId)
 ```
 
-**66 terms: 24 that Kiro names, 42 this project derives.**
+**67 terms: 24 that Kiro names, 43 this project derives.**
 
 ---
 
@@ -76,6 +76,7 @@ not there.
 | `control.command` | — | derived here | no equivalent: a slash command leaves no record of its own |
 | `control.interrupt` | — | derived here | not read: a turn the person cancelled ends with stopReason cancelled, which lands as a notice |
 | `control.permission` | — | derived here | not read: pending_interaction and interaction_resolved are landed and are no step |
+| `decides` | — | derived here | not written: no permission step is read |
 | `ends_with` | — | derived here | derived from a child's last response |
 | `epoch` | — | derived here | the span between two tombstones |
 | `exact_ambiguous` | — | derived here | derived |
