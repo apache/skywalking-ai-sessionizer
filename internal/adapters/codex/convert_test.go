@@ -255,6 +255,30 @@ func TestConvertUsage(t *testing.T) {
 	if rec.Model != "a-model" || rec.Usage.Input != 5 {
 		t.Fatalf("record = %+v", rec)
 	}
+
+	// Codex counts the tokens written to the cache inside the input too.
+	// Each token of the input is counted once: the three counts add up to
+	// what Codex calls the input.
+	for name, tc := range map[string]struct {
+		counts string
+		want   sessiondata.Usage
+	}{
+		"read and written": {`"input_tokens":1000,"cached_input_tokens":400,"cache_write_input_tokens":500,"output_tokens":10`,
+			sessiondata.Usage{Input: 100, Output: 10, CacheRead: 400, CacheWrite: 500}},
+		"all of it written": {`"input_tokens":60,"cached_input_tokens":0,"cache_write_input_tokens":60,"output_tokens":1`,
+			sessiondata.Usage{Output: 1, CacheWrite: 60}},
+		// Counts that say more than the input holds leave no input, and
+		// none below 0.
+		"more than the input": {`"input_tokens":100,"cached_input_tokens":80,"cache_write_input_tokens":60,"output_tokens":1`,
+			sessiondata.Usage{Output: 1, CacheRead: 80, CacheWrite: 60}},
+		"a count below 0": {`"input_tokens":100,"cached_input_tokens":-5,"cache_write_input_tokens":-7,"output_tokens":1`,
+			sessiondata.Usage{Input: 100, Output: 1}},
+	} {
+		rec := convert(envelope("token_usage_record", `{"turn_id":"`+turnID+`","usage":{`+tc.counts+`}}`))
+		if rec.Usage == nil || *rec.Usage != tc.want {
+			t.Errorf("%s: usage = %+v, want %+v", name, rec.Usage, tc.want)
+		}
+	}
 }
 
 func TestConvertTheEndOfATurn(t *testing.T) {

@@ -300,6 +300,13 @@ A `token_usage_record` names the response it counts, under `response_id`. No ite
 Only the order of the lines ties an item to one, so no `llm.call` is written, and the agent's text,
 reasoning and tools are steps of the run. The usage stays on the record that states it.
 
+Codex counts inside `input_tokens` the tokens read from the cache, `cached_input_tokens`, and the
+tokens written to it, `cache_write_input_tokens`. Session Data counts the three apart, so the
+landed input is what was neither read nor written, and the three add up to Codex's input. This is
+read in Codex's code, where a test holds an input of 100 with 40 read and 60 written and a total
+of 110 beside an output of 10. In the files of this machine the written count was 0 in all 14,456
+responses, and in 76 of Codex 0.180, so no response with written tokens was measured here.
+
 ### Record ids
 
 A record's id is the item's own `id`. No id was given to two items of one file, in 61,698 items.

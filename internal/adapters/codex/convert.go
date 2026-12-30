@@ -1132,19 +1132,35 @@ type usage struct {
 	Output     int `json:"output_tokens"`
 }
 
-// usageOf reads a response's token counts. Codex counts the tokens read from
-// the cache inside the input, and the format counts them apart, so the input
-// here is what was not read from the cache (TokenUsage::non_cached_input,
-// openai/codex 16dc7ef). The cached count was never above the input, and the
-// cache write count was 0, in all 14,456 measured.
+// usageOf reads a response's token counts.
+//
+// Codex counts inside the input both the tokens read from the cache and the
+// tokens written to it. The format counts the three apart, so the input here
+// is what was neither read from the cache nor written to it. Taking out the
+// read tokens alone left the written ones in the input and counted them once
+// more as written: an input of 1,000 with 400 read and 500 written landed as
+// 1,500.
+//
+// Codex's own count of what was not read is TokenUsage::non_cached_input
+// (protocol.rs, openai/codex 16dc7ef). That the written tokens lie in the
+// input too is read in a test of Codex, parses_cache_write_token_usage
+// (codex-api/src/sse/responses.rs, openai/codex ad64a55): an input of 100,
+// 40 read and 60 written, with a total of 110 beside an output of 10.
+//
+// The cached count was never above the input, and the cache write count was
+// 0, in all 14,456 measured here, and in 76 responses of Codex 0.180. So no
+// response with written tokens was measured on this machine. A reviewer
+// measured 678 on Codex 0.177: in each, the read and the written tokens
+// together are not above the input.
 func usageOf(raw json.RawMessage) *sessiondata.Usage {
 	var u usage
 	if len(raw) == 0 || raw[0] != '{' || json.Unmarshal(raw, &u) != nil {
 		return nil
 	}
+	read, written := max(u.Cached, 0), max(u.CacheWrite, 0)
 	return &sessiondata.Usage{
-		Input:  max(u.Input-max(u.Cached, 0), 0),
-		Output: u.Output, CacheRead: max(u.Cached, 0), CacheWrite: u.CacheWrite,
+		Input:  max(u.Input-read-written, 0),
+		Output: u.Output, CacheRead: read, CacheWrite: written,
 	}
 }
 
