@@ -26,13 +26,14 @@ import (
 // Why a decision was joined to its call, and why one was not.
 const (
 	decidesInRecord = "the record of the call says what was decided on it"
-	decidesVia      = "the one call waiting for its result when this was decided"
+	decidesVia      = "the one call that was waiting for its result from before the review began until this was decided"
 	decidedKind     = "decided_step"
 	decidedNoStream = "the stream this was decided in names no one stream that started it"
 	decidedNoTime   = "this decision carries no time"
-	decidedNone     = "no call of the stream that started this one was waiting for its result when this was decided"
+	decidedNoRun    = "this decision lies in no run, so nothing says when its review began"
+	decidedNone     = "no call of the stream that started this one was waiting for its result from before the review began until this was decided"
 	decidedNotYet   = "a call of the stream that started this one has no result landed, so nothing says whether it was waiting when this was decided"
-	decidedSeveral  = "several calls of the stream that started this one were waiting for their results when this was decided, and none is chosen"
+	decidedSeveral  = "several calls of the stream that started this one were waiting for their results from before the review began until this was decided, and none is chosen"
 	decidedInMany   = "the record this was decided in holds several calls, and none is chosen"
 )
 
@@ -46,11 +47,23 @@ const (
 // when it was written. A call that is asked about waits: its use is written,
 // the review runs, and its result is written after the answer. So the call a
 // decision is about is one of the starting stream whose use is not later
-// than the decision and whose result is not earlier.
+// than the beginning of the review and whose result is not earlier than the
+// decision.
+//
+// The review began when the run the decision lies in did: a reviewer's
+// stream can hold many reviews, each a run, so the beginning of the stream
+// says it for the first alone. The use was compared with the decision
+// before. A call written while the review ran then passed, and it cannot be
+// what the review was asked about. It happens when a script has returned and
+// a command it left running is reviewed: no call waits, and the next call of
+// the stream is written before the answer. Such a decision stays open.
 //
 // Measured on the one runtime that records a decision so, Codex, over 3,599
-// decisions of 494 review threads: 3,586 have exactly one such call, 13 have
-// none, and none has several.
+// decisions of 494 review threads: 3,585 have exactly one such call, 14 have
+// none, and none has several. Compared with the decision, one more was
+// joined, to a call written 621 milliseconds after its review began. A
+// reviewer measured 7 such of 246, written 42 to 3,909 milliseconds after.
+// A review took under 5 seconds in 3,160 of the 3,586 and under 30 in all.
 //
 // It is an inference from times and is written as one, never as exact. With
 // several calls waiting nothing says which was asked about, and none is
@@ -72,6 +85,7 @@ const (
 // stream started for a review, and the rule above would find it no call.
 func (b *builder) emitDecisionRelations() {
 	var timed map[uint32][]*toolUse
+	var began map[runKey]int64
 	for _, i := range b.canonical {
 		e := &b.ix.Entries[i]
 		if !e.Flags.Has(index.FlagPermission) {
@@ -102,13 +116,20 @@ func (b *builder) emitDecisionRelations() {
 			continue
 		}
 		if timed == nil {
-			timed = b.timedCalls()
+			timed, began = b.timedCalls(), b.runsBegan()
+		}
+		// The decision has a time and lies in the run, so a run it names
+		// has a beginning.
+		asked, ok := began[runKey{e.Stream, b.runFor(e)}]
+		if !ok {
+			b.open(decidedKind, id, decidedNoRun)
+			continue
 		}
 		var found []*toolUse
 		notYet := false
 		for _, t := range timed[starter] {
 			switch {
-			case t.Use.TS > e.TS:
+			case t.Use.TS > asked:
 			case t.Result == nil:
 				notYet = true
 			case e.TS <= t.Result.TS:
@@ -169,6 +190,25 @@ func (b *builder) oneStarter(stream uint32) (uint32, bool) {
 		return 0, false
 	}
 	return starter, true
+}
+
+// runsBegan is when each run of each stream began: the time of its earliest
+// record that has one. A run id is not unique across streams, so it is kept
+// by stream. A record that names no run is in none here.
+func (b *builder) runsBegan() map[runKey]int64 {
+	out := map[runKey]int64{}
+	for _, i := range b.canonical {
+		e := &b.ix.Entries[i]
+		run := b.runFor(e)
+		if run == 0 || e.TS == 0 {
+			continue
+		}
+		k := runKey{e.Stream, run}
+		if at, ok := out[k]; !ok || e.TS < at {
+			out[k] = e.TS
+		}
+	}
+	return out
 }
 
 // timedCalls is, for each stream, its calls that say when they began: a use

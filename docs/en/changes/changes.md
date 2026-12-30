@@ -184,9 +184,10 @@
   thread its own header names. What each review decided is a `control.permission` step of that
   stream, and the new `decides` relation joins it to the call it was about. No record names that
   call, so the join is an inference from times, `strong_inference`: the call is the one of the
-  starting thread that was waiting for its result when the review answered. Of 3,599 measured
-  decisions 3,586 are joined, and each of the other 13 is an open `decided_step` reference. The
-  command of a script a decision was about is not joined.
+  starting thread that was written before the review's turn began and had no result yet when the
+  review answered. A call written while the review ran is not joined. Of 3,599 measured decisions
+  3,585 are joined, and each of the other 14 is an open `decided_step` reference. The command of a
+  script a decision was about is not joined.
 - A command a person declined is a step of a Codex conversation, read as failed, and a
   `control.permission` step beside it. Its item is the call and the decision at once, so `decides`
   joins the two as `exact_unique`: assembly joins a decision to a call written in the same record

@@ -469,16 +469,23 @@ all 4,087 turns. That item is a second copy, as in any other thread, and is land
 outcome other than `allow` and `deny` was not measured, and an answer that carries one is a
 `message.assistant` and decides nothing.
 
-The request a review answers names no call, so nothing in the files joins a decision to the step
-it was about. Assembly joins them by time, with a `decides` relation of quality
-`strong_inference`: the call is the one of the thread that started the review that was waiting for
-its result when the review answered. Of the 3,599 decisions in the sessions that are collected,
-3,586 have exactly one such call, 13 have none, and none has several. Each of the 13 is an open
-`decided_step` reference. The other 488 measured decisions are in sessions whose first thread is
-archived, which are not collected. The calls joined are 3,387 `exec`, 195 `js` and 4 `wait`. One
-call can be the target of several decisions, since an `exec` runs a script and each command in it
-can be reviewed: 2,643 calls have one decision and 392 have more, up to 11. Which command of the
-script a decision was about is not joined.
+The request a review answers names no call, so nothing in the files joins a decision to the step it
+was about. Assembly joins them by time, with a `decides` relation of quality `strong_inference`: the
+call is the one of the thread that started the review that was written before the review's turn
+began and had no result yet when the review answered. Of the 3,599 decisions in the sessions that
+are collected, 3,585 have exactly one such call, 14 have none, and none has several. Each of the 14
+is an open `decided_step` reference. The other 488 measured decisions are in sessions whose first
+thread is archived, which are not collected. The calls joined are 3,387 `exec`, 195 `js` and 3
+`wait`. One call can be the target of several decisions, since an `exec` runs a script and each
+command in it can be reviewed: 2,643 calls have one decision and 392 have more, up to 11. Which
+command of the script a decision was about is not joined.
+
+A call written while the review ran is not what the review was asked about. A script can return
+and leave a command running. Codex reviews that command when no call waits, and the next call of
+the thread is written before the review answers. One of the 14 is so: a `wait` was written 621
+milliseconds after the review's turn began, and it had no result yet when the review answered. A
+review took under 5 seconds in 3,160 of the 3,586 decisions with a call open when they were made,
+and under 30 seconds in all of them.
 
 ### A turn an error ended
 

@@ -29,16 +29,25 @@ import (
 // second is a record time, that many seconds into a minute.
 func second(s string) string { return "2026-12-01T10:00:" + s + "Z" }
 
+// review is one review in a stream of its own: when its run began, when it
+// decided, and what its records say. A run that names no beginning has no
+// record with a time but the decision, so it began when it decided.
+type review struct {
+	askedAt, decidedAt string
+	// unnamed leaves out the sidecar that names main as the stream that
+	// started the reviewer's, and noRun the run of the reviewer's records.
+	unnamed, noRun bool
+}
+
 // reviewed lands a session whose main stream makes the calls given, each with
-// the times of its use and of its result, and a stream "r" that decides once
-// at the time given. named says whether a sidecar names main as the stream
-// that started r. A call with no result time has no result landed. It
-// returns the calls the decision was joined to, with the quality of each
-// join, and why it was joined to none.
+// the times of its use and of its result, and a stream "r" that holds the
+// review given. A call with no result time has no result landed. It returns
+// the calls the decision was joined to, with the quality of each join, and
+// why it was joined to none.
 //
 // It is a Go test because a scenario cannot write it: Claude Code records no
 // such decision, and a scenario is run in both formats.
-func reviewed(t *testing.T, named bool, decidedAt string, calls map[string][2]string) (joined map[string]string, open string) {
+func reviewed(t *testing.T, rv review, calls map[string][2]string) (joined map[string]string, open string) {
 	t.Helper()
 	f := newHfix(t)
 	f.input("main", "r1")
@@ -53,11 +62,17 @@ func reviewed(t *testing.T, named bool, decidedAt string, calls map[string][2]st
 			Run: "r1", Time: second(at[1]),
 			Parts: []sessiondata.Part{{Kind: sessiondata.PartResult, Of: tool, Text: "done", State: "available"}}})
 	}
-	f.input("r", "rr")
-	f.land(transcriptOf("r"), &sessiondata.Record{From: sessiondata.FromRuntime, Run: "rr", Time: decidedAt,
+	run := "rr"
+	if rv.noRun {
+		run = ""
+	}
+	// What the reviewer was asked is the first record of its run.
+	f.land(transcriptOf("r"), &sessiondata.Record{ID: "rr-in", From: sessiondata.FromExternal, Run: run, Time: rv.askedAt,
+		Flags: []string{"external_input"}, Parts: []sessiondata.Part{{Kind: sessiondata.PartText, Text: "q", State: "available"}}})
+	f.land(transcriptOf("r"), &sessiondata.Record{From: sessiondata.FromRuntime, Run: run, Time: rv.decidedAt,
 		Flags: []string{"permission"},
 		Parts: []sessiondata.Part{{Kind: sessiondata.PartText, Text: "allow", State: "available"}}})
-	if named {
+	if !rv.unnamed {
 		f.land(&sessiondata.Header{Kind: sessiondata.KindAgentMeta, Session: "s", Stream: "r"},
 			&sessiondata.Record{Child: "r", StartedBy: "main", From: sessiondata.FromRuntime})
 	}
@@ -99,39 +114,60 @@ func reviewed(t *testing.T, named bool, decidedAt string, calls map[string][2]st
 // TestADecisionIsJoinedToTheCallThatWaited. A reviewer decides in a stream
 // of its own, and no record names the call it was asked about. The call is
 // the one of the stream that started the reviewer's that was waiting for its
-// result when the decision was made. It is joined as an inference. When
-// several waited none is chosen, and when none did that is said.
+// result from before the review began until the decision was made. It is
+// joined as an inference. When several waited none is chosen, and when none
+// did that is said.
+//
+// A call written while the review ran was not what the review was asked
+// about, though it waits when the decision is made. A script can return and
+// leave a command running; that command is reviewed, and the next call is
+// written before the answer.
 func TestADecisionIsJoinedToTheCallThatWaited(t *testing.T) {
 	inference := map[string]string{"tool/t1": model.StrongInference}
 	for name, c := range map[string]struct {
-		unnamed bool
-		at      string
-		calls   map[string][2]string
-		joined  map[string]string
-		open    string
+		review
+		calls  map[string][2]string
+		joined map[string]string
+		open   string
 	}{
-		"one call waited": {at: second("05"),
+		"one call waited": {review: review{decidedAt: second("05")},
 			calls: map[string][2]string{"t1": {"04", "09"}, "t2": {"10", "12"}}, joined: inference},
-		"decided as the call was written": {at: second("04"),
+		"decided as the call was written": {review: review{decidedAt: second("04")},
 			calls: map[string][2]string{"t1": {"04", "09"}}, joined: inference},
-		"decided as the result was written": {at: second("09"),
+		"decided as the result was written": {review: review{decidedAt: second("09")},
 			calls: map[string][2]string{"t1": {"04", "09"}}, joined: inference},
-		"decided after the result": {at: second("10"),
+		"decided after the result": {review: review{decidedAt: second("10")},
 			calls: map[string][2]string{"t1": {"04", "09"}}, open: decidedNone},
-		"decided before the call": {at: second("03"),
+		"decided before the call": {review: review{decidedAt: second("03")},
 			calls: map[string][2]string{"t1": {"04", "09"}}, open: decidedNone},
-		"two calls waited": {at: second("05"),
+		"two calls waited": {review: review{decidedAt: second("05")},
 			calls: map[string][2]string{"t1": {"04", "09"}, "t2": {"03", "06"}}, open: decidedSeveral},
-		"the result has not landed": {at: second("05"),
+		"the result has not landed": {review: review{decidedAt: second("05")},
 			calls: map[string][2]string{"t1": {"04", ""}}, open: decidedNotYet},
-		"one call waited and a later one has no result": {at: second("05"),
+		"one call waited and a later one has no result": {review: review{decidedAt: second("05")},
 			calls: map[string][2]string{"t1": {"04", "09"}, "t2": {"10", ""}}, joined: inference},
-		"the decision carries no time": {at: "",
+		"the decision carries no time": {review: review{},
 			calls: map[string][2]string{"t1": {"04", "09"}}, open: decidedNoTime},
-		"nothing names the stream that started the reviewer's": {unnamed: true, at: second("05"),
+		"nothing names the stream that started the reviewer's": {review: review{unnamed: true, decidedAt: second("05")},
 			calls: map[string][2]string{"t1": {"04", "09"}}, open: decidedNoStream},
+
+		// The review began at 05 and decided at 08.
+		"the call was written before the review began": {review: review{askedAt: second("05"), decidedAt: second("08")},
+			calls: map[string][2]string{"t1": {"04", "09"}}, joined: inference},
+		"the call was written as the review began": {review: review{askedAt: second("05"), decidedAt: second("08")},
+			calls: map[string][2]string{"t1": {"05", "09"}}, joined: inference},
+		"the call was written while the review ran": {review: review{askedAt: second("05"), decidedAt: second("08")},
+			calls: map[string][2]string{"t1": {"06", "09"}}, open: decidedNone},
+		"one call waited and one was written while the review ran": {review: review{askedAt: second("05"), decidedAt: second("08")},
+			calls: map[string][2]string{"t1": {"04", "09"}, "t2": {"06", "10"}}, joined: inference},
+		"a call with no result was written while the review ran": {review: review{askedAt: second("05"), decidedAt: second("08")},
+			calls: map[string][2]string{"t1": {"06", ""}}, open: decidedNone},
+		"the call ended while the review ran": {review: review{askedAt: second("05"), decidedAt: second("08")},
+			calls: map[string][2]string{"t1": {"04", "07"}}, open: decidedNone},
+		"the decision lies in no run": {review: review{noRun: true, askedAt: second("05"), decidedAt: second("08")},
+			calls: map[string][2]string{"t1": {"04", "09"}}, open: decidedNoRun},
 	} {
-		joined, open := reviewed(t, !c.unnamed, c.at, c.calls)
+		joined, open := reviewed(t, c.review, c.calls)
 		if len(joined) != len(c.joined) || joined["tool/t1"] != c.joined["tool/t1"] || open != c.open {
 			t.Errorf("%s: joined %v and open %q, want %v and %q", name, joined, open, c.joined, c.open)
 		}
