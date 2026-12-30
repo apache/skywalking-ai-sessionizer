@@ -347,7 +347,7 @@ The assembler writes seven kinds of unresolved entry:
 | `spawn_call` | a child, or a batch of children, names a launch call that never landed |
 | `spawn_of_child` | a child stream landed, and no landed record names the call that started it |
 | `epoch_continuation` | a reset names a record that is not in the landed data |
-| `decided_step` | a permission decision was made in a stream of its own, and it could not be joined to one call: no call of the stream that started it was waiting for its result at that time, several were, the one that may have been has no result landed, the decision has no time, or nothing names one stream that started it |
+| `decided_step` | a permission decision could not be joined to one call. Made in a stream of its own: no call of the stream that started it was waiting for its result at that time, several were, the one that may have been has no result landed, the decision has no time, or nothing names one stream that started it. Made in the record of a call: the record holds several calls, and nothing says which was decided on |
 
 Every entry is written `open`, and it resolves when the missing evidence lands. `child_stream` and
 `notified_child` are routine in a live session, because a child can be announced before its stream

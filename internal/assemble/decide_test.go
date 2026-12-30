@@ -198,7 +198,8 @@ func TestAResponseThatIsADecisionIsOneStep(t *testing.T) {
 // call with no inference, in the stream of the call, and nothing is left
 // open. Another call that waited at the same time changes nothing. A record
 // that holds two calls says which was decided on nowhere, and is joined to
-// neither.
+// neither. It is not read by the times of another stream's calls either:
+// the decision is on one of its own.
 func TestADecisionWrittenWithItsCallIsJoinedExactly(t *testing.T) {
 	failed := true
 	declined := func(tools ...string) *sessiondata.Record {
@@ -218,7 +219,7 @@ func TestADecisionWrittenWithItsCallIsJoinedExactly(t *testing.T) {
 		open   string
 	}{
 		"one call":  {tools: []string{"n1"}, joined: map[string]string{"tool/n1": model.ExactUnique}},
-		"two calls": {tools: []string{"n1", "n2"}, joined: map[string]string{}, open: decidedNoStream},
+		"two calls": {tools: []string{"n1", "n2"}, joined: map[string]string{}, open: decidedInMany},
 	} {
 		f := newHfix(t)
 		f.input("main", "r1")

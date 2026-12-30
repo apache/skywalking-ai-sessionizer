@@ -33,6 +33,7 @@ const (
 	decidedNone     = "no call of the stream that started this one was waiting for its result when this was decided"
 	decidedNotYet   = "a call of the stream that started this one has no result landed, so nothing says whether it was waiting when this was decided"
 	decidedSeveral  = "several calls of the stream that started this one were waiting for their results when this was decided, and none is chosen"
+	decidedInMany   = "the record this was decided in holds several calls, and none is chosen"
 )
 
 // emitDecisionRelations joins each permission decision to the call it was
@@ -80,8 +81,15 @@ func (b *builder) emitDecisionRelations() {
 		if _, ok := b.nodes[id]; !ok {
 			continue
 		}
-		if t := b.callIn(e); t != nil {
+		switch t, several := b.callIn(e); {
+		case t != nil:
 			b.relate(model.RelDecides, id, t.NodeID, model.ExactUnique, decidesInRecord, ref(e))
+			continue
+		case several:
+			// The decision is on one of the record's own calls. The times
+			// of another stream's calls say nothing about which, and read
+			// all the same, they joined it to a call it was not about.
+			b.open(decidedKind, id, decidedInMany)
 			continue
 		}
 		starter, ok := b.oneStarter(e.Stream)
@@ -124,8 +132,9 @@ func (b *builder) emitDecisionRelations() {
 
 // callIn is the call a record holds, when it holds exactly one and a step was
 // written for it. A record that holds several says which of them was decided
-// on nowhere, so none is chosen.
-func (b *builder) callIn(e *index.Entry) *toolUse {
+// on nowhere, so none is chosen, and several says so: a record with no call
+// and one with too many are not the same case.
+func (b *builder) callIn(e *index.Entry) (call *toolUse, several bool) {
 	var found *toolUse
 	for _, blk := range b.blocksOf(e) {
 		if blk.Kind != index.BlockToolUse {
@@ -139,11 +148,11 @@ func (b *builder) callIn(e *index.Entry) *toolUse {
 			continue
 		}
 		if found != nil {
-			return nil
+			return nil, true
 		}
 		found = t
 	}
-	return found
+	return found, false
 }
 
 // oneStarter is the stream that started a stream, when its landed records
