@@ -36,7 +36,8 @@ import (
 	"github.com/apache/skywalking-ai-sessionizer/pkg/sessionview"
 )
 
-// The fixture is one session written by hand, in the shape Codex 0.162 writes:
+// The fixture is one session written by hand, in the shapes measured in
+// Codex's own files. Its headers name Codex 0.180, the first version read:
 // every key and every nesting is one measured in Codex's own files, and every
 // value is made up. No measured file is kept here, since a thread's file holds
 // what a person and their tools wrote.

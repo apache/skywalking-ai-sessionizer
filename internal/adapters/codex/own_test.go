@@ -86,6 +86,36 @@ func TestCollectFollowsLinksToTheRoot(t *testing.T) {
 	mustVerify(t, zone, otherID, 2)
 }
 
+// A backslash is part of a name on Unix. A storage root whose name holds
+// one is still the root: a session that started inside it is left out. Read
+// with the backslash as a separator, the header named another directory,
+// and the evaluator's session was collected.
+func TestCollectLeavesOutASessionInsideARootNamedWithABackslash(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a backslash separates names on Windows")
+	}
+	src := t.TempDir()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, `asz\root`)
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	zone := storage.NewZone(root)
+	newThread(t, src, rollout("2026/12/01", rootID), meta{ID: rootID, SessionID: rootID, Origin: "user",
+		Cwd: filepath.Join(root, "_judge", "runs", "r1", "stage")}).add(1)
+	newThread(t, src, rollout("2026/12/01", otherID), meta{ID: otherID, SessionID: otherID, Origin: "user",
+		Cwd: filepath.Join(base, "asz", "root", "stage")}).add(1)
+
+	st := collect(t, src, zone, 0)
+	if st.Sessions != 1 || st.Skipped.Own != 1 || st.Skipped.Unresolved != 0 {
+		t.Fatalf("sessions=%d skipped=%+v", st.Sessions, st.Skipped)
+	}
+	mustVerify(t, zone, otherID, 2)
+}
+
 // A directory that cannot be resolved is not known to be outside. Its session
 // is left for the next pass, never collected on a guess.
 func TestCollectWaitsOnADirectoryItCannotResolve(t *testing.T) {

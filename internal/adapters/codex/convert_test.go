@@ -177,6 +177,15 @@ func TestConvertAFunctionCall(t *testing.T) {
 	if string(rec.Parts[0].Data) != `"not json"` {
 		t.Fatalf("input = %s", rec.Parts[0].Data)
 	}
+
+	// So do arguments that hold a byte that is not valid UTF-8. Read out of
+	// their string, the byte became U+FFFD and nothing said so. Left as
+	// they came, the writer takes them out and says why.
+	bad := "\"{\\\"path\\\":\\\"a\xffb\\\"}\""
+	rec = convert(item(`"type":"function_call","id":"fc_4","name":"read","arguments":` + bad + `,"call_id":"call_4"`))
+	if string(rec.Parts[0].Data) != bad {
+		t.Fatalf("input = %q, want the bytes as they came", rec.Parts[0].Data)
+	}
 }
 
 func TestConvertACustomToolCall(t *testing.T) {
@@ -371,19 +380,83 @@ func TestConvertAnImageAPersonSent(t *testing.T) {
 	}
 }
 
-// A thread Codex started holds the same item for what its parent or the
-// runtime sent it. No person typed that, and the event is kept whole. So is
-// any other item the interface showed: the exchange already says it.
+// Only a thread a person started is read so. A thread Codex started holds
+// the same item for what its parent or the runtime sent it. A header that
+// says nothing of what started the thread is a person's when it names no
+// thread it came from, and not when it names one. Any other item the
+// interface showed is kept whole too: the exchange already says it.
 func TestConvertAShownItemNoPersonTyped(t *testing.T) {
 	typed := shown(`{"type":"UserMessage","id":"item-9","content":[{"type":"text","text":"review this","text_elements":[]}]}`)
-	for _, origin := range []string{"subagent", "guardian_review", ""} {
-		if rec := convertIn(origin, typed); !wholeLine(rec, typed) || rec.From != sessiondata.FromRuntime || rec.Trigger != "" {
-			t.Fatalf("origin %q: %+v", origin, rec)
+	for _, src := range []codex.Source{
+		{Origin: "subagent", Parent: childID},
+		{Origin: "guardian_review", Parent: childID},
+		{Origin: "", Parent: childID},
+		{Origin: "something_new"},
+	} {
+		src.Session, src.Thread, src.Stream = rootID, rootID, "main"
+		if rec := codex.Convert(src, 3, 40, []byte(typed)); !wholeLine(rec, typed) || rec.From != sessiondata.FromRuntime || rec.Trigger != "" {
+			t.Fatalf("origin %q, parent %q: %+v", src.Origin, src.Parent, rec)
 		}
+	}
+	// No thread_source and no thread it came from: a person's.
+	if rec := convertIn("", typed); rec.From != sessiondata.FromExternal || rec.ID != "item-9" || rec.Trigger != model.TriggerExternal {
+		t.Fatalf("a header that says nothing of what started the thread: %+v", rec)
 	}
 	said := shown(`{"type":"AgentMessage","id":"item-10","text":"done"}`)
 	if rec := convertIn("user", said); !wholeLine(rec, said) {
 		t.Fatalf("an item the agent produced: %+v", rec)
+	}
+}
+
+// A person can ask Codex for a review, and Codex writes what the review's
+// thread shows into the file of the thread that asked too: the same item
+// under the same id, naming the review's thread, and the start of the
+// review's turn, naming the asking thread's turn as the one it runs under.
+// Each is kept whole and is nothing of the asking thread: no step, no id
+// that would take the place of the review thread's own record, no turn.
+func TestConvertKeepsARecordOfAnotherThreadWhole(t *testing.T) {
+	asking := codex.Source{Session: rootID, Thread: rootID, Stream: "main", Origin: "user"}
+	const reviewTurn = "01a00000-0000-7000-8000-0000000000bb"
+	of := func(thread, item string) string {
+		return envelope("event_msg", `{"type":"item_completed","thread_id":"`+thread+`","turn_id":"`+reviewTurn+`","item":`+item+`}`)
+	}
+	started := func(root string) string {
+		return envelope("event_msg", `{"type":"task_started","turn_id":"`+reviewTurn+`","root_turn_id":"`+root+`"}`)
+	}
+	lines := map[string]string{
+		"what the review was sent": of(childID, `{"type":"UserMessage","id":"item-1","content":[{"type":"text","text":"review the change"}]}`),
+		"a command of the review":  of(childID, `{"type":"CommandExecution","id":"exec-1","source":"unified_exec_startup","status":"completed","command":["git","diff"],"aggregated_output":"x"}`),
+		"the review's turn":        started(turnID),
+	}
+	for name, line := range lines {
+		rec := codex.Convert(asking, 3, 40, []byte(line))
+		if !wholeLine(rec, line) {
+			t.Fatalf("%s: not kept whole: %+v", name, rec.Parts)
+		}
+		if rec.ID != "" || rec.Run != "" || rec.Tool != "" || rec.Child != "" || rec.Trigger != "" || rec.From != sessiondata.FromRuntime {
+			t.Fatalf("%s: read as something: %+v", name, rec)
+		}
+		if !reflect.DeepEqual(rec.Flags, []string{sessiondata.FlagSystemPrompt, sessiondata.FlagToolSchemas}) {
+			t.Fatalf("%s: flags = %v", name, rec.Flags)
+		}
+	}
+
+	// The review's own file holds the same lines, and there they are read.
+	review := codex.Source{Session: rootID, Thread: childID, Stream: childID, Origin: "subagent", Parent: rootID}
+	if rec := codex.Convert(review, 3, 40, []byte(lines["a command of the review"])); rec.ID != "exec-1" || rec.Run != reviewTurn {
+		t.Fatalf("the command in the review's own file: %+v", rec)
+	}
+	if rec := codex.Convert(review, 2, 40, []byte(lines["the review's turn"])); wholeLine(rec, lines["the review's turn"]) || rec.Run != reviewTurn {
+		t.Fatalf("the turn in the review's own file: %+v", rec)
+	}
+	// A turn of the asking thread runs under itself, and an event that
+	// names no thread is the file's own.
+	if rec := codex.Convert(asking, 3, 40, []byte(started(reviewTurn))); rec.Run != reviewTurn {
+		t.Fatalf("the asking thread's own turn: %+v", rec)
+	}
+	own := envelope("event_msg", `{"type":"item_completed","turn_id":"`+turnID+`","item":{"type":"UserMessage","id":"item-2","content":[{"type":"text","text":"hello"}]}}`)
+	if rec := codex.Convert(asking, 3, 40, []byte(own)); rec.ID != "item-2" || rec.From != sessiondata.FromExternal {
+		t.Fatalf("an event that names no thread: %+v", rec)
 	}
 }
 
@@ -810,7 +883,7 @@ func TestConvertTheNoticeThatAThreadEnded(t *testing.T) {
 	} {
 		for _, origin := range []string{"user", "subagent"} {
 			rec := convertIn(origin, shown(c.item))
-			if rec.Child != childID || rec.Tool != "" || rec.Run != turnID || rec.Trigger != model.TriggerNotification ||
+			if rec.ID != "subagent-completed-1" || rec.Child != childID || rec.Tool != "" || rec.Run != turnID || rec.Trigger != model.TriggerNotification ||
 				rec.From != sessiondata.FromRuntime || len(rec.Flags) != 0 {
 				t.Fatalf("%s, origin %q: %+v", name, origin, rec)
 			}
@@ -918,6 +991,19 @@ func TestConvertATurnAnErrorEnded(t *testing.T) {
 	if !reflect.DeepEqual(rec.Flags, []string{"turn_duration", "error"}) || rec.Run != turnID {
 		t.Fatalf("flags=%v run=%q", rec.Flags, rec.Run)
 	}
+	// The measure stays first, the error's words are the step's, and the
+	// event is kept whole beside them.
+	if !reflect.DeepEqual(kinds(rec), []sessiondata.PartKind{sessiondata.PartData, sessiondata.PartText, sessiondata.PartData}) ||
+		string(rec.Parts[0].Data) != `{"durationMs":900}` || rec.Text() != "made up" {
+		t.Fatalf("parts: %+v", rec.Parts)
+	}
+	// An error that says nothing in words is a step with none.
+	for _, shape := range []string{`"overloaded"`, `{"code":7}`, `{"message":{"a":1}}`, `{"message":"  "}`} {
+		rec := convert(envelope("event_msg", `{"type":"task_complete","turn_id":"`+turnID+`","duration_ms":900,"error":`+shape+`}`))
+		if !reflect.DeepEqual(rec.Flags, []string{"turn_duration", "error"}) || rec.Text() != "" {
+			t.Fatalf("error %s: flags=%v text=%q", shape, rec.Flags, rec.Text())
+		}
+	}
 	for _, none := range []string{``, `,"error":null`, `,"error":{}`} {
 		rec := convert(envelope("event_msg", `{"type":"task_complete","turn_id":"`+turnID+`","duration_ms":900`+none+`}`))
 		if !reflect.DeepEqual(rec.Flags, []string{"turn_duration"}) {
@@ -971,7 +1057,7 @@ func TestConvertKeepsWhatItDoesNotDescribe(t *testing.T) {
 		"a compaction":        {envelope("compacted", `{"message":"","replacement_history":[],"window_number":2}`), withheld},
 		"the workspace":       {envelope("world_state", `{"full":true,"state":{}}`), withheld},
 		"an agent's note":     {item(`"type":"agent_message","id":"am_1","author":"/root","recipient":"/root/a","content":[]`), withheld},
-		"what was shown":      {envelope("event_msg", `{"type":"item_completed","item":{"type":"UserMessage"}}`), withheld},
+		"what was shown":      {envelope("event_msg", `{"type":"item_completed","item":{"type":"AgentMessage"}}`), withheld},
 		"a review's response": {envelope("event_msg", `{"type":"raw_response_completed","response_id":"resp_1","guardian":{"model":"m","parent_turn_id":"turn_1","incomplete_error":false},"token_usage":{"total_tokens":1},"usage_metadata":null}`), withheld},
 		"a new record type":   {envelope("something_new", `{"a":1}`), noticed},
 		"a new item":          {item(`"type":"something_new","id":"x_1"`), noticed},

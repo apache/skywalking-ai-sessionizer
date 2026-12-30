@@ -104,14 +104,14 @@ type Source struct {
 	Agent string
 	// Started names the threads this one started, by their agent's path. A
 	// note one agent sent another names its author by path alone, so this is
-	// what says which thread a note came from. A path two of the threads
-	// share names neither, and is left out.
+	// what says which thread a note came from. Discovery leaves it empty: the
+	// thread's own file says it, and it is read with each window of the
+	// file. See startedThreads.
 	Started map[string]string
 	// OwnFrom is where the thread's own records begin: the place, counted
 	// from 0, of the first line Codex did not copy from the thread that
 	// started this one. It is 0 for a thread whose header names no such
-	// place or was written by a Codex whose place is not relied on, see
-	// ownFrom. No line of such a thread is taken for a copy.
+	// place. No line of such a thread is taken for a copy.
 	OwnFrom uint64
 }
 
@@ -123,8 +123,7 @@ type Source struct {
 // of the thread that made the call: its header, its messages, its calls and
 // their results, and its turn, which the copy ends as aborted. The thread's
 // header says where its own records begin, as
-// subagent_history_start_ordinal, see ownFrom for the versions it is read
-// from. Measured on 6 such threads in 3 sessions:
+// subagent_history_start_ordinal. Measured on 6 such threads in 3 sessions:
 // 113 lines lay before that place and after the header. 79 of them name a
 // turn, and each names a turn of the starting thread. 120 lines lay at that
 // place or after, and none names such a turn.
@@ -132,6 +131,22 @@ type Source struct {
 // The file's first line is never a copy. It is the thread's own header.
 func (s Source) copied(ord uint64) bool {
 	return ord > 1 && ord <= s.OwnFrom
+}
+
+// byPerson reports whether a person started the thread.
+//
+// A header says what started its thread as thread_source. A header that
+// says nothing, and names no thread that started this one, is read as a
+// person's too: a client that works through Codex's app server can write
+// such a header, and what a person typed in its thread was read as no
+// one's. Every thread Codex starts by itself names the thread it came from,
+// in all 12 measured of Codex 0.180, so no such thread is taken for a
+// person's by this rule.
+//
+// No header of Codex 0.180 without a thread_source was measured: all 24
+// name one. The shape was reported for Codex 0.172 to 0.177.
+func (s Source) byPerson() bool {
+	return s.Origin == originPerson || (s.Origin == "" && s.Parent == "")
 }
 
 // streamOf is the stream a thread of a session lands in: "main" for the
@@ -187,11 +202,19 @@ type Skipped struct {
 	// whether it is inside the storage root is not known. They are tried
 	// again on the next pass.
 	Unresolved int
+	// Older counts files a Codex before 0.180 began, and files whose header
+	// gives no version this adapter can read. See minMinor.
+	Older int
+	// Starting counts files whose header Codex has not finished writing.
+	// Such a file is read on the next pass, so it is no part of Total. It
+	// is counted because the pass has not seen every thread: the file
+	// names no session yet, and can be a thread of any.
+	Starting int
 }
 
 // Total is everything a pass found and did not collect.
 func (s Skipped) Total() int {
-	return s.Compressed + s.Archived + s.Unreadable + s.Misnamed + s.WithoutFirst + s.Own + s.Unresolved
+	return s.Compressed + s.Archived + s.Unreadable + s.Misnamed + s.WithoutFirst + s.Own + s.Unresolved + s.Older
 }
 
 // header is the part of a thread's first record that discovery reads.
@@ -296,7 +319,6 @@ func Discover(root string) ([]Session, Skipped, []error, error) {
 			continue
 		}
 		s.Name = names[s.ID]
-		nameStarted(s.Sources)
 		sort.Slice(s.Sources, func(i, j int) bool {
 			a, b := s.Sources[i], s.Sources[j]
 			if (a.Stream == storage.StreamMain) != (b.Stream == storage.StreamMain) {
@@ -308,46 +330,6 @@ func Discover(root string) ([]Session, Skipped, []error, error) {
 	}
 	sort.Slice(sessions, func(i, j int) bool { return sessions[i].ID < sessions[j].ID })
 	return sessions, skipped, warnings, nil
-}
-
-// nameStarted gives each thread the threads it started, by their agent's
-// path.
-//
-// Codex names an agent by a path under the agent that started it, and writes
-// the path in the header of the agent's thread, beside the thread that
-// started it. A note between agents carries the path and no thread id, so
-// the headers are what joins the two. The names are worked out again on
-// every pass, from the headers alone, so nothing is kept between passes.
-//
-// Measured on Codex 0.180, 6 threads a call started in 3 sessions: each
-// header holds a path, and no two of one session hold the same. Codex
-// refused to start an agent under a path that was taken, measured once.
-func nameStarted(sources []Source) {
-	started := map[string]map[string]string{}
-	shared := map[[2]string]bool{}
-	for _, src := range sources {
-		if src.Agent == "" || src.Parent == "" {
-			continue
-		}
-		m := started[src.Parent]
-		if m == nil {
-			m = map[string]string{}
-			started[src.Parent] = m
-		}
-		if _, taken := m[src.Agent]; taken {
-			shared[[2]string{src.Parent, src.Agent}] = true
-			continue
-		}
-		m[src.Agent] = src.Thread
-	}
-	for k := range shared {
-		delete(started[k[0]], k[1])
-	}
-	for i := range sources {
-		if m := started[sources[i].Thread]; len(m) > 0 {
-			sources[i].Started = m
-		}
-	}
 }
 
 func hasMain(s *Session) bool {
@@ -459,6 +441,8 @@ func readSource(root, rel, thread string, skipped *Skipped) (src Source, cwd str
 	if !complete {
 		if len(line) >= maxHeaderBytes {
 			skipped.Unreadable++
+		} else {
+			skipped.Starting++
 		}
 		return Source{}, "", false, nil
 	}
@@ -468,30 +452,35 @@ func readSource(root, rel, thread string, skipped *Skipped) (src Source, cwd str
 		skipped.Unreadable++
 		return Source{}, "", false, nil
 	}
+	if !since(h.Payload.Version, minMinor) {
+		skipped.Older++
+		return Source{}, "", false, nil
+	}
 	return Source{
 		Path: p, Rel: rel, Session: h.Payload.SessionID, Stream: streamOf(h.Payload.SessionID, thread),
 		Thread: thread, Parent: h.Payload.Parent, Origin: h.Payload.Origin, Agent: h.Payload.AgentPath,
-		OwnFrom: ownFrom(h.Payload.Version, h.Payload.OwnFrom),
+		OwnFrom: ownFrom(h.Payload.OwnFrom),
 	}, h.Payload.Cwd, true, nil
 }
 
-// ownFromMinor is the first minor version of Codex 0 whose header is relied
-// on for where a thread's own records begin.
-const ownFromMinor = 180
+// minMinor is the first minor version of Codex 0 this adapter reads.
+//
+// What joins a thread to the thread that started it is read by rules
+// measured on Codex 0.180 only: where the history copied into it ends,
+// which call started it, and what it reported. One of them is known not to
+// hold before. A header says where the copy ends, and of 384 measured
+// threads of Codex 0.145 to 0.174 whose header gave that place, 159 gave
+// one past their last line, and 101 of those held a turn of their own.
+// Read by that rule, each was a thread with no step. So a thread of an
+// earlier Codex is not read, and a person is told it is there.
+//
+// A header is written once, when Codex begins the file. A thread an earlier
+// Codex began and a later one took up again is still not read.
+const minMinor = 180
 
 // ownFrom reads the place a header gives for the thread's own records. A
 // header that gives none, or anything that is not a count, reads as 0.
-//
-// The place is relied on from Codex 0.180, where it was right in all 6
-// measured threads. Before that it was not: of 384 measured threads whose
-// header gave one, written by Codex 0.145 to 0.174, 159 gave a place past
-// their last line, and 101 of those held a turn of their own. Read by this
-// rule, each of the 101 would have been a thread with no step. So a header
-// of an earlier version, or of a version that can not be read, reads as 0.
-func ownFrom(version string, raw json.RawMessage) uint64 {
-	if !since(version, ownFromMinor) {
-		return 0
-	}
+func ownFrom(raw json.RawMessage) uint64 {
 	n, err := strconv.ParseUint(string(bytes.TrimSpace(raw)), 10, 64)
 	if err != nil {
 		return 0

@@ -205,7 +205,7 @@ func TestCollectKeepsEveryLineWhole(t *testing.T) {
 func TestCollectLandsAChildThreadInItsSession(t *testing.T) {
 	src, zone := t.TempDir(), storage.NewZone(t.TempDir())
 	newThread(t, src, rollout("2026/12/01", rootID), meta{ID: rootID, SessionID: rootID, Origin: "user"}).add(1)
-	newThread(t, src, rollout("2026/12/02", childID), meta{ID: childID, SessionID: rootID, Parent: rootID, Origin: "subagent"}).add(2)
+	newThread(t, src, rollout("2026/12/02", childID), meta{ID: childID, SessionID: rootID, Parent: rootID, Origin: "subagent", Agent: "/root/helper"}).add(2)
 
 	st := collect(t, src, zone, 0)
 	if !st.Complete() || st.Sessions != 1 || st.SourcesLanded != 2 || st.Records != 5 {
@@ -215,6 +215,72 @@ func TestCollectLandsAChildThreadInItsSession(t *testing.T) {
 		t.Fatalf("the child's cursor: ord %d, want 3", cur.Ord)
 	}
 	mustVerify(t, zone, rootID, 5)
+}
+
+// A thread that names the thread it came from and is no agent's is one no
+// call started: a review a person asked for, or one Codex ran by itself. No
+// record of the thread it came from names it, so what its header says
+// started it lands once, beside its lines. A thread a call started is named
+// by the notice of that call, and gets none.
+func TestCollectLandsWhatStartedAThreadNoCallStarted(t *testing.T) {
+	for name, c := range map[string]struct {
+		m    meta
+		said bool
+	}{
+		"a review a person asked for": {meta{Origin: "subagent"}, true},
+		"a review Codex ran itself":   {meta{Origin: "guardian_review"}, true},
+		"a thread a call started":     {meta{Origin: "subagent", Agent: "/root/helper"}, false},
+	} {
+		src, zone := t.TempDir(), storage.NewZone(t.TempDir())
+		newThread(t, src, rollout("2026/12/01", rootID), meta{ID: rootID, SessionID: rootID, Origin: "user"}).add(1)
+		c.m.ID, c.m.SessionID, c.m.Parent = childID, rootID, rootID
+		newThread(t, src, rollout("2026/12/01", childID), c.m).add(1)
+
+		st := collect(t, src, zone, 0)
+		want := 4
+		if c.said {
+			want = 5
+		}
+		if !st.Complete() || st.Records != want {
+			t.Fatalf("%s: %d records, want %d: %+v", name, st.Records, want, st)
+		}
+		files, err := storage.LandedFiles(zone, rootID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		said := 0
+		for _, f := range files {
+			if f.Stream == childID && strings.HasPrefix(filepath.Base(f.Path), "meta-") {
+				said++
+			}
+		}
+		if (said == 1) != c.said {
+			t.Errorf("%s: %d files say what started the thread", name, said)
+		}
+		// A second pass lands it no second time.
+		if st := collect(t, src, zone, 0); st.Records != 0 {
+			t.Errorf("%s: a second pass landed %d records", name, st.Records)
+		}
+	}
+}
+
+// A file whose header Codex has not finished writing names no session yet.
+// It can be a new thread of any session, so the pass does not say that any
+// session was read to its end.
+func TestCollectIsNotCompleteBesideAFileStillStarting(t *testing.T) {
+	src, zone := t.TempDir(), storage.NewZone(t.TempDir())
+	newThread(t, src, rollout("2026/12/01", rootID), meta{ID: rootID, SessionID: rootID, Origin: "user"}).add(1)
+	if st := collect(t, src, zone, 0); st.Outcomes.Unattributed {
+		t.Fatalf("a pass over whole files: %+v", st.Outcomes)
+	}
+	writeFile(t, src, rollout("2026/12/01", childID), `{"type":"session_meta","payload":{"id":"`)
+	st := collect(t, src, zone, 0)
+	if !st.Outcomes.Unattributed || st.Skipped.Starting != 1 || st.Skipped.Total() != 0 || len(st.Errors) != 0 {
+		t.Fatalf("outcomes %+v, skipped %+v, errors %v", st.Outcomes, st.Skipped, st.Errors)
+	}
+	if o, _ := st.Outcomes.Of(rootID); o != storage.OutcomeUnknown {
+		t.Fatalf("the session's outcome is %q, want unknown", o)
+	}
 }
 
 // Codex compresses a thread it has not written for seven days and removes the
@@ -459,7 +525,7 @@ func TestCollectCutsANameTakenFromAnInput(t *testing.T) {
 	// names the session.
 	src, zone := t.TempDir(), storage.NewZone(t.TempDir())
 	newThread(t, src, rollout("2026/12/01", rootID), meta{ID: rootID, SessionID: rootID, Origin: "user"}).add(1)
-	newThread(t, src, rollout("2026/12/01", childID), meta{ID: childID, SessionID: rootID, Parent: rootID, Origin: "subagent"}).
+	newThread(t, src, rollout("2026/12/01", childID), meta{ID: childID, SessionID: rootID, Parent: rootID, Origin: "subagent", Agent: "/root/helper"}).
 		write(input(`{"type":"text","text":"a task for the child"}`))
 	collect(t, src, zone, 0)
 	if names, _ := landedNames(t, zone, rootID); names != nil {

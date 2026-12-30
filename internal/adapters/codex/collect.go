@@ -127,7 +127,10 @@ func (c *Collector) CollectAll(filter func(Session) bool) (*Stats, error) {
 	// A directory that could not be read hides sessions, so the pass must
 	// not look complete.
 	st.Errors = append(st.Errors, warnings...)
-	st.Outcomes.Unattributed = len(warnings) > 0
+	// So does a file whose header is not written yet. It names no session,
+	// and can be a new thread of any: a session read to its end without it
+	// is not known to be complete.
+	st.Outcomes.Unattributed = len(warnings) > 0 || skipped.Starting > 0
 	// No setting collects a session that started inside the storage root:
 	// it is a judge evaluator's. The root is made before any collector runs.
 	root, err := ownRoot(c.Zone.Root())
@@ -350,6 +353,16 @@ func (c *Collector) collectSource(src Source, p *pass) (landed, more bool, err e
 		return false, false, nil
 	}
 
+	// A note names the thread it came from by a path. The file says which
+	// thread a path is, in lines that can lie before this window.
+	src.Started, err = startedThreads(src, chunk.Lines)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, false, markGone(cur, cursorPath, st, now)
+		}
+		return false, false, err
+	}
+
 	lines, newOffset, newOrd, more := chunk.Lines, chunk.NewOffset, chunk.NewOrd, chunk.More
 	seq := p.state.Take()
 	name := storage.LandedName(cursorPrefix, storage.Stamp(now), seq)
@@ -387,6 +400,22 @@ func (c *Collector) collectSource(src Source, p *pass) (landed, more bool, err e
 		p.unfinished = true
 	}
 
+	// The digest the cursor keeps is taken before anything lands. Codex can
+	// compress or archive the file at any moment, and removes the plain one.
+	// Taken after the landing, a file gone by then left the cursor with no
+	// digest, and the same bytes written back under a new identity could
+	// not be checked against it: the source was held as a conflict for
+	// ever. A file gone now has landed nothing, so nothing is lost by
+	// leaving it for the pass that finds it again.
+	digest, err := tail.DigestAt(src.Path, int64(newOffset))
+	if err != nil {
+		p.state.GiveBack(seq)
+		if os.IsNotExist(err) {
+			return false, false, markGone(cur, cursorPath, st, now)
+		}
+		return false, false, err
+	}
+
 	var written int64
 	var staged index.Staged
 	err = storage.WriteAtomic(filepath.Join(dir, name), storage.PermLanded, func(w io.Writer) error {
@@ -415,10 +444,6 @@ func (c *Collector) collectSource(src Source, p *pass) (landed, more bool, err e
 
 	// Land before committing the cursor. A crash between the two lands the
 	// same records again, and loses none.
-	digest, err := tail.DigestAt(src.Path, int64(newOffset))
-	if err != nil && !os.IsNotExist(err) {
-		return true, false, err
-	}
 	cur.Dev, cur.Ino = chunk.Dev, chunk.Ino
 	cur.Offset, cur.Ord = newOffset, newOrd
 	cur.TailSHA256 = digest
@@ -513,24 +538,26 @@ func (c *Collector) landMeta(session, stream, src string, rec *sessiondata.Recor
 	return seq, nil
 }
 
-// collectStarter lands what a review thread's header says started it, as an
-// agent_meta file of the thread's own stream. It reports whether it landed
-// one.
+// collectStarter lands what the header of a thread no call started says
+// started it, as an agent_meta file of the thread's own stream. It reports
+// whether it landed one.
 //
-// Codex starts a thread by itself to review a step, and no record of the
-// thread it came from names such a thread: 0 of 580 measured. The thread's
-// own header does name where it came from. A header is a line of a
+// Codex starts a thread by itself to review a step, and starts one for a
+// review a person asked for. No record of the thread it came from names such
+// a thread: 0 of 580 measured of the first, and 0 of 2 of the second. The
+// thread's own header does name where it came from. A header is a line of a
 // transcript, and assembly reads who started a stream from a file of this
 // kind only, where it takes a stream named by the one that started it as
 // joined, with no call found. So the fact is landed once more, by itself.
 //
-// Only a review thread gets one. A thread a call started is named by the
+// Only such a thread gets one: one that names the thread it came from and
+// is no agent's. A thread a call started is an agent's, and is named by the
 // notice of that call, which says more: the call as well as the thread.
 //
 // It lands once, after the first lines of the thread have: a file that says
 // who started a stream is of no use to a reader without the stream.
 func (c *Collector) collectStarter(src Source, p *pass) (bool, error) {
-	if src.Origin != originReview || src.Parent == "" {
+	if src.Parent == "" || src.Agent != "" {
 		return false, nil
 	}
 	dir := c.Zone.StreamDir(src.Session, src.Stream)

@@ -55,7 +55,7 @@ func codexHome(t *testing.T) string {
 	}
 	turn := `"turn_id":"` + codexTurn + `"`
 	write("sessions/2026/12/01/rollout-2026-12-01T10-00-00-"+codexSession+".jsonl",
-		line("00", "session_meta", `{"id":"`+codexSession+`","session_id":"`+codexSession+`","thread_source":"user","cwd":"/w/project"}`),
+		line("00", "session_meta", `{"id":"`+codexSession+`","session_id":"`+codexSession+`","thread_source":"user","cwd":"/w/project","cli_version":"0.180.0"}`),
 		line("01", "event_msg", `{"type":"task_started",`+turn+`}`),
 		line("02", "event_msg", `{"type":"item_completed",`+turn+`,"item":{"type":"UserMessage","id":"item-1","content":[{"type":"text","text":"say hello"}]}}`),
 		line("03", "response_item", `{"type":"message","id":"msg-1","role":"assistant","content":[{"type":"output_text","text":"hello"}],`+
@@ -63,7 +63,7 @@ func codexHome(t *testing.T) string {
 		line("04", "event_msg", `{"type":"task_complete",`+turn+`,"duration_ms":1200}`),
 	)
 	write("sessions/2026/12/01/rollout-2026-12-01T10-00-30-"+codexChild+".jsonl",
-		line("30", "session_meta", `{"id":"`+codexChild+`","session_id":"`+codexSession+`","parent_thread_id":"`+codexSession+`","thread_source":"subagent","cwd":"/w/project"}`),
+		line("30", "session_meta", `{"id":"`+codexChild+`","session_id":"`+codexSession+`","parent_thread_id":"`+codexSession+`","thread_source":"subagent","agent_path":"/root/helper","cwd":"/w/project","cli_version":"0.180.0"}`),
 	)
 	return home
 }

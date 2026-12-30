@@ -22,17 +22,26 @@ the same order, after an explicit `source_root`.
 
 Measured on one macOS machine, from real use: 754 thread files holding 167,362 records, written by
 Codex 0.145 to 0.174. A person started 164 of the threads: 150 from the editor extension, 9 with
-`codex exec` and 5 in the terminal. Codex started the other 590 itself. Every rule on this page was
-measured on those files. Codex's code was read where the files did not say enough, at commit
-`ad64a55`, and each such point names it.
+`codex exec` and 5 in the terminal. Codex started the other 590 itself. Codex's code was read where
+the files did not say enough, at commit `ad64a55`, and each such point names it.
 
-Four things are found and not read. Each is counted, and `asz sources` and `asz collect` say so:
+The adapter reads a thread that Codex 0.180 or a later Codex began. The header names the version,
+under `cli_version`, and Codex writes it once, when it begins the file. So a thread an earlier
+Codex began is not read, also after a later Codex took it up again. What joins a thread to the
+thread that started it was measured on Codex 0.180 only: 24 thread files of 12 sessions, written
+by `codex exec`, by Codex in the terminal and by `codex review`. One of those rules is known not to
+hold before, see [Threads Codex starts](#threads-codex-starts). A number on this page that names
+the 754 files, or a part of them, was measured on Codex 0.145 to 0.174. It describes a record shape
+that the Codex 0.180 files hold too. A rule measured on Codex 0.180 says so.
+
+Five things are found and not read. Each is counted, and `asz sources` and `asz collect` say so:
 
 | Found | Why it is not read |
 | --- | --- |
 | a file Codex compressed, `…jsonl.zst` | Codex compresses a file it has not written for seven days, and removes the plain one. On the measured machine 752 of 754 files were compressed. asz carries no decoder for the format. When a person takes the thread up again, Codex writes the plain file back with the same bytes, and the adapter goes on from where it stopped. |
 | a file under `archived_sessions` | a thread a person archived; 112 of the 754 |
 | a thread whose session's first thread is not there | A person who archives a conversation moves the thread they started, and the threads it started stay behind. What is left has no prompt and no answer, so a session is collected with its first thread or not at all. Of the 642 measured files that were not archived, 74 were of 19 such sessions, beside 57 sessions that were whole. |
+| a thread a Codex before 0.180 began, or whose header names no version that can be read | the rules that join threads were not measured on it, and one is known not to hold. A thread such a thread started is then a thread whose session's first thread is not there. |
 | a file whose name or first line is not as measured | see [below](#what-is-read) |
 
 So the adapter collects a thread while its file is plain: from when it starts until seven days after
@@ -64,6 +73,10 @@ A file is taken when its name gives one thread id, its header names the same thr
 header's session has the shape of an id. All 754 measured files did. Any other file named as a
 thread's is counted and left. The session becomes a directory of the storage root, which is why one
 of another shape is refused: it could name a path outside the root.
+
+A file whose first line Codex has not finished writing is read on the next pass. It names no
+session yet, and can be a new thread of any. So a pass that met one does not say that any session
+was read to its end.
 
 A file only grows, so it is read by position, and the position is kept across restarts. Each line
 is one record:
@@ -270,6 +283,13 @@ Only a thread a person started is read so, which its header says under `thread_s
 Codex started holds the same item for what its starter or the runtime sent it: 3,255 of the 4,738
 measured outside archived threads are of those. They are no person's words and are no step.
 
+A header that holds no `thread_source` and names no thread that started its thread is read as a
+person's too. A client that works through Codex's app server can write such a header. It was
+reported for Codex 0.172 to 0.177, where a person's words in such a thread were read as no one's.
+It was not measured on Codex 0.180: all 24 measured headers hold a `thread_source`. Every thread
+Codex starts by itself names the thread it came from, in all 12 measured, so none is taken for a
+person's by this rule.
+
 A text piece is text. An image a person pasted is recorded as a data URL and lands as media: 5
 measured. An image given by its path on the person's disk is not read from that disk: the piece is
 kept as it came, 182 measured.
@@ -282,11 +302,12 @@ reasoning and tools are steps of the run. The usage stays on the record that sta
 
 ### Record ids
 
-A record's id is the item's own `id`. No id was given to two items of one file, in 61,698 items. A
-thread that another thread started begins with copies of its starter's items under their ids. Where
-the thread's header says where the copies end, and Codex 0.180 or later wrote it, a copy is landed
-whole and gives no id, see [Threads Codex starts](#threads-codex-starts). Otherwise assembly keeps
-the first copy landed.
+A record's id is the item's own `id`. No id was given to two items of one file, in 61,698 items.
+Two files of one session can hold an item under one id, and only one of them is the item's own.
+A thread that another thread started begins with copies of its starter's items. And a thread that
+asked for a review holds copies of what the review's thread showed. Each such copy is landed whole
+and gives no id, see [Threads Codex starts](#threads-codex-starts). A thread whose header does not
+say where its copies end is read as holding none, and assembly then keeps the first copy landed.
 
 A record that is no item has no id: a turn's beginning and end, its settings, and a usage record.
 Assembly removes a repeated record by its id, so one of these landed twice, as after a crash between
@@ -294,7 +315,8 @@ landing a file and saving its position, is not removed.
 
 ### Threads Codex starts
 
-Codex starts a thread of its own for two reasons, and the header says which under `source`.
+Codex starts a thread of its own for three reasons, and the header says which under `source`: a
+model's call, a review of a step, and a review a person asked for.
 
 A model starts an agent with a call, `spawn_agent`. Codex then writes a `SubAgentActivity` item of
 kind `started` in the thread that made the call. It names the thread that was started, and its own
@@ -312,7 +334,9 @@ When the started thread's turn is over, Codex writes a second `SubAgentActivity`
 that started it, of kind `completed`. It names the thread, as the first one does. It is the runtime
 telling a thread that its child finished, so it is a `runtime.notification` step, and a `reports`
 relation joins it to the child's stream as `exact_unique`. It opens no turn: it lies in the turn
-that was waiting. Its id is not a call's, and it names no call.
+that was waiting. Its id is not a call's, and it names no call. The id is the record's: each of the
+6 measured notices has one, given to no other item of its file. So a notice landed twice, as after
+a crash, is one step.
 
 Agents talk to each other through an item of the exchange, `agent_message`, with an `author` and a
 `recipient`, each an agent's path. The task goes to the started thread so, and what that thread
@@ -320,18 +344,29 @@ produced comes back so. No model wrote the item in this form. The runtime put it
 of the thread that received it. Its text says what kind of note it is, who sent it and what it
 carries.
 
-The note names its author by path and names no thread. The header of each thread a call started
-holds the path of its agent, `agent_path`, beside the thread that started it. So a thread is given
-the threads it started, by path, from the headers of its session:
+The note names its author by path and names no thread. Both `SubAgentActivity` notices hold the
+path of the started thread's agent, `agent_path`, beside the thread's id. So a thread is given the
+threads it started, by path, from the notices of its own file:
 
 - **What a started thread sent back** has an author this thread started. It is a second
   `runtime.notification` step, with the note's text, and a `reports` relation joins it to that
   thread's stream as `exact_unique`. With several agents at work, each answer is joined to the
   thread it came from.
-- **The task an agent was given**, and a note whose author no header names, is a
+- **The task an agent was given**, and a note whose author no notice of the file names, is a
   `context.injection` step of the thread that received it.
 
-A path two threads of one starter share names neither, and such a note joins nothing. None was
+The header of the started thread holds the same path, and is not what joins the answer. That file
+can appear a pass after the answer was read, and Codex compresses it after seven days. A landed
+record is never written again, so an answer read without it would never be joined. Read from the
+notices, the answer names its thread at once. Until that thread lands, the answer is an open
+reference, `notified_child`, and the relation is made when the thread lands.
+
+A window of a file is read from where its cursor stands, so the notices can lie before the window.
+When a window holds a note, the lines before it are read again for the notices. A line Codex
+copied from the thread that started this one is passed over, and so is one that names another
+thread: each says what another thread started.
+
+A path that names two threads in one file names neither, and such a note joins nothing. None was
 measured: Codex refused a second start under a taken path, `agent path ... already exists`, also
 after the first agent had ended.
 
@@ -342,6 +377,7 @@ turn:
 | --- | --- |
 | a `completed` notice for each started thread | 6 of 6, written 1 to 6 milliseconds after the thread's turn ended |
 | an answer for each started thread, its author's path in that thread's header | 6 of 6 |
+| both notices of the author's path lie before the answer, in the answer's file | 6 of 6 |
 | the answer follows its notice within 10 milliseconds | 4 of 6; the other 2 came 1.2 and 1.6 seconds later, after another call of the model, so neither time nor order joins them |
 | a task for each started thread | 6 of 6: text that names it, then 184 or 204 bytes only the provider can read |
 
@@ -362,11 +398,10 @@ copied from, and that thread's file holds it. Read as a record of the started th
 header was a second system prompt there, and the copied `turn_aborted` was a turn the thread never
 ran. A thread whose header names no such place is read as holding no copy.
 
-The place is relied on from Codex 0.180. Of 384 measured threads whose header gave one, written by
-Codex 0.145 to 0.174, 159 gave a place past their last line, and 101 of those held a turn of their
-own. Read by this rule, each of the 101 would be a thread with no step. So a thread an earlier
-Codex wrote is read as holding no copy, and its copies are removed by their ids alone, see
-[Record ids](#record-ids).
+The place is not right before Codex 0.180. Of 384 measured threads whose header gave one, written
+by Codex 0.145 to 0.174, 159 gave a place past their last line, and 101 of those held a turn of
+their own. Read by this rule, each of the 101 would be a thread with no step. It is one reason a
+thread an earlier Codex began is not read.
 
 Measured on the same 6 threads:
 
@@ -389,7 +424,38 @@ stream that started it, and holds the header's `id`, `parent_thread_id` and `thr
 reads who started a stream from a file of that kind, and takes a stream named only by the one that
 started it as joined to the session. So a review thread is a child stream with no `starts`
 relation, and it is not reported as a stream nothing names. A thread a call started gets no such
-file: the notice of the call names it, and names the call too.
+file: the notice of the call names it, and names the call too. The two are told apart by the
+header: a thread a call started is an agent's and holds the agent's path, in all 6 measured, and a
+thread that names the thread it came from and holds no path is one no call started, in all 6
+measured.
+
+A person can ask for a review as well, as `codex review` does. Codex starts a thread for it, whose
+header says `{"subagent": "review"}` under `source` and names the thread that asked. No record of
+the asking thread names the review's thread, so it is joined as a review of a step is: by what its
+header says, landed once more.
+
+While such a review runs, Codex writes what the review's thread shows into the file of the thread
+that asked too. Measured on Codex 0.180, in 2 sessions:
+
+| What the asking thread's file holds | Measured |
+| --- | --- |
+| an `item_completed` event whose `thread_id` is the review's thread | 6: what each review was sent, and its 4 commands |
+| of those, events whose item has an id the review thread's own file gives the same item | 6 of 6 |
+| a `task_started` whose `turn_id` is the review's turn, and whose `root_turn_id` is the asking thread's turn | 2, one a session |
+| an `item_completed` event whose `thread_id` is another thread, in the 20 files of 10 other sessions | 0 of 119 |
+| a `task_started` of a thread a person started that names another turn under `root_turn_id`, in those files | 0 of 21 |
+
+Each such line is landed whole and read as nothing: it is a record of the review's thread, and
+that thread's file holds it. Read as the asking thread's own, a command was a step of the thread
+that did not run it. The asking thread's file is landed first, so its copy also took the id, and
+the review's own record of the command was the one removed. The review's turn was a turn of the
+asking thread with nothing in it. An event that names no thread is read as its file's own. The
+rule for `task_started` is applied only in a thread no thread started: a turn of a thread another
+thread started names another turn in the thread's own file, in all 11 turns of 10 such threads.
+
+A thread that asked for a review holds no input of a person, and its one turn holds what the
+review found. Codex names such a session by what the review was sent, as its own list does, and so
+does the adapter.
 
 Each turn of a review thread is one review. The model there answers with an object that says
 whether the step may run, and that message of the exchange is read as a `control.permission` step
@@ -419,7 +485,9 @@ script a decision was about is not joined.
 A turn that an error ended is reported by `task_complete`, as a turn that finished is, with the
 error beside the turn's measure: 48 of 6,672 measured, for a provider that was overloaded (25), a
 usage limit (11) and others (12). No `turn_aborted` follows one. The record is an `error.api`. Its
-measure is on the same record and is no `turn.duration` of its own.
+measure is on the same record and is no `turn.duration` of its own. The step's text is the error's
+`message`, where the error holds one as text. An error of another shape is a step with no text,
+and the event is landed beside it either way. No turn of the Codex 0.180 files ended so.
 
 ### Reasoning
 
@@ -456,4 +524,5 @@ system prompt and for the tool schemas as well, since it could hold either.
 | which files a command changed | only a patch names its files; see [above](#the-files-a-patch-changed). A patch asked for outside a script, by an `apply_patch` call of the exchange, holds its text and is not decoded: none is in the 642 files |
 | the `exec` call a nested call ran under | no record names it; see [above](#calls-a-script-made) |
 | whether a call of the exchange failed, and how long it took | the item that says so, with the call's own id, is landed whole; an output states neither |
-| Codex before 0.145, and what was not measured | Codex's code holds an older way of writing a thread's history, an older set of agent tools, and a second file name for a thread a person took back. None was on the measured machine, so none is read. A file with that name is counted. |
+| a thread Codex before 0.180 began | not read, and counted; see [above](#where-the-data-comes-from) |
+| what was not measured | Codex's code holds an older way of writing a thread's history, an older set of agent tools, and a second file name for a thread a person took back. None was on the measured machine, so none is read. A file with that name is counted. |

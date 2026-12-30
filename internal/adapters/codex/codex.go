@@ -19,11 +19,15 @@
 // reads the session files Codex writes on disk.
 //
 // It requires no configuration of Codex and no cooperation from the running
-// agent. Because it reads what is already on disk, it also works on sessions
-// that were written before it was installed.
+// agent. Because it reads what is on disk, it also reads a thread written
+// before it was installed, while that thread's file is still plain: Codex
+// compresses a file seven days after its last record, and a compressed file
+// is not read.
 //
 // Codex writes one file per thread under its home directory, as JSON lines.
-// The store was measured on Codex 0.145 to 0.174.
+// A thread is read when Codex 0.180 or a later Codex began its file, see
+// minMinor. The shapes of the records were measured on Codex 0.145 to 0.174
+// as well.
 package codex
 
 import (

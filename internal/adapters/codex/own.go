@@ -52,8 +52,13 @@ const (
 // one a session recorded on another system: the evaluator works in a stage
 // directory, which is absolute here. A path that cannot be resolved makes the
 // answer unknown, never outside.
+//
+// The path is read by this machine's own rules, as Codex wrote it here. A
+// backslash is part of a name on Unix. Read as a separator there, a root
+// whose name holds one named another directory, and a session inside the
+// root was collected.
 func originOf(cwd, root string) string {
-	if cwd == "" || !filepath.IsAbs(filepath.Clean(filepath.FromSlash(slashed(cwd)))) {
+	if cwd == "" || !filepath.IsAbs(filepath.Clean(cwd)) {
 		return OriginOutside
 	}
 	p, ok := resolve(cwd)
@@ -73,7 +78,7 @@ func originOf(cwd, root string) string {
 // the rest is put back as written. A link that does not resolve, or an
 // ancestor that cannot be read, is no answer.
 func resolve(dir string) (string, bool) {
-	p := filepath.Clean(filepath.FromSlash(slashed(dir)))
+	p := filepath.Clean(dir)
 	rest := ""
 	for cur := p; ; {
 		_, err := os.Lstat(cur)

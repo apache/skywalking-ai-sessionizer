@@ -23,6 +23,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/apache/skywalking-ai-sessionizer/pkg/model"
 	"github.com/apache/skywalking-ai-sessionizer/pkg/sessiondata"
@@ -47,7 +48,11 @@ type payload struct {
 	ID   string `json:"id"`
 	Role string `json:"role"`
 
-	TurnID      string `json:"turn_id"`
+	TurnID string `json:"turn_id"`
+	// ThreadID is the thread an event names as the one it happened in, and
+	// RootTurnID the turn a turn says it runs under.
+	ThreadID    string `json:"thread_id"`
+	RootTurnID  string `json:"root_turn_id"`
 	Passthrough struct {
 		TurnID string `json:"turn_id"`
 	} `json:"internal_chat_message_metadata_passthrough"`
@@ -266,8 +271,8 @@ func nameRecord(raw []byte, name string) *sessiondata.Record {
 	}
 }
 
-// starterRecord is the record that says which thread started a review
-// thread, and the bytes it holds. It names the thread's own stream as the
+// starterRecord is the record that says which thread started a thread no
+// call started, and the bytes it holds. It names the thread's own stream as the
 // child and the stream of the thread its header names as the one that
 // started it. It holds those two facts and what the header calls the
 // thread's source, under the header's own names, and nothing else of the
@@ -403,12 +408,20 @@ func convertUsage(rec *sessiondata.Record, p *payload, pl json.RawMessage) {
 func convertEvent(rec *sessiondata.Record, src Source, p *payload, pl json.RawMessage, raw []byte) {
 	switch p.Type {
 	case "item_completed":
+		if elsewhere(src, p) {
+			copyOfOther(rec, raw)
+			return
+		}
 		if !convertShown(rec, src, p, pl) {
 			undescribed(rec, raw, laterEvents, "event", p.Type)
 		}
 		return
 	case "task_started":
 		// Nothing but the turn it began, which every one of these names.
+		if startedElsewhere(src, p) {
+			copyOfOther(rec, raw)
+			return
+		}
 	case "task_complete":
 		// Codex's own measure of the turn goes first, where a turn's
 		// measurement is read. 5 of 6,672 measured hold none.
@@ -420,8 +433,13 @@ func convertEvent(rec *sessiondata.Record, src Source, p *payload, pl json.RawMe
 		// error beside the measure: 48 of 6,672 measured, for a provider
 		// that was overloaded, a usage limit, and others. No turn_aborted
 		// follows one. Left unmarked, it reads as a turn that finished.
+		// The step's words are the error's message. With none, the step
+		// showed that a turn failed and not why.
 		if sessiondata.HoldsValue(p.Error) {
 			rec.Flags = append(rec.Flags, "error")
+			if said := errorMessage(p.Error); said != "" {
+				rec.Parts = append(rec.Parts, textPart(sessiondata.PartText, said))
+			}
 		}
 	case "turn_aborted":
 		// A turn that ended any other way than the model finishing is
@@ -433,6 +451,19 @@ func convertEvent(rec *sessiondata.Record, src Source, p *payload, pl json.RawMe
 	}
 	rec.Run = p.TurnID
 	rec.Parts = append(rec.Parts, dataPart(pl))
+}
+
+// errorMessage is what an error says in words: its message, when it holds
+// one as text. An error of any other shape says nothing here, and the event
+// kept beside it holds it whole.
+func errorMessage(raw json.RawMessage) string {
+	var e struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(raw, &e) != nil {
+		return ""
+	}
+	return strings.TrimSpace(e.Message)
 }
 
 // durationPart is a turn's length in milliseconds under durationMs, the name
@@ -486,7 +517,7 @@ func convertShown(rec *sessiondata.Record, src Source, p *payload, pl json.RawMe
 		return false
 	}
 	switch {
-	case it.Type == inputItem && src.Origin == originPerson:
+	case it.Type == inputItem && src.byPerson():
 		convertInput(rec, p, &it)
 	case it.Type == startItem && it.Kind == startKind && it.ID != "" && it.Thread != "":
 		convertStart(rec, src, p, &it, pl)
@@ -622,8 +653,13 @@ func convertStart(rec *sessiondata.Record, src Source, p *payload, it *shownItem
 // Measured on Codex 0.180, 6 threads a call started in 3 sessions: each is
 // named by one such notice, written 1 to 6 milliseconds after the turn of
 // the thread it names ended.
+//
+// The record's id is the item's own. Each of the 6 notices has one, given
+// to no other item of its file and not to the notice that the thread
+// started. Without it, a notice landed a second time after a crash was a
+// second step, and the thread reported twice.
 func convertEnd(rec *sessiondata.Record, src Source, p *payload, it *shownItem, pl json.RawMessage) {
-	rec.Run = p.TurnID
+	rec.ID, rec.Run = it.ID, p.TurnID
 	rec.Trigger = model.TriggerNotification
 	rec.Child = streamOf(src.Session, it.Thread)
 	if it.Agent != "" {
@@ -828,17 +864,19 @@ func convertItem(rec *sessiondata.Record, src Source, p *payload, raw []byte) {
 		rec.Dropped = append(rec.Dropped, dropped...)
 		if thread := src.Started[p.Author]; thread != "" {
 			// What a thread this one started sent back. The note names its
-			// author by path, and that thread's header holds the same path,
-			// so the record says which stream reports here. All 6 measured
-			// answers name a thread so. Codex gives no path twice: a second
-			// start under a taken name was refused, measured once, after
-			// the first agent had ended.
+			// author by path, and the notices of that thread in this file
+			// hold the same path beside the thread's id, so the record says
+			// which stream reports here. All 6 measured answers name a
+			// thread so. Codex gives no path twice: a second start under a
+			// taken name was refused, measured once, after the first agent
+			// had ended.
 			rec.Trigger = model.TriggerNotification
 			rec.Child = streamOf(src.Session, thread)
 			return
 		}
 		// A task from the thread that started this one, or a note whose
-		// author no header names. It was put into this thread's context.
+		// author no notice of this file names. It was put into this
+		// thread's context.
 		rec.Flags = []string{flagInjected}
 	default:
 		undescribed(rec, raw, laterItems, "item", p.Type)
@@ -1004,9 +1042,15 @@ func callPart(p *payload, input json.RawMessage) sessiondata.Part {
 // functionInput is a function's arguments. The provider returns them as JSON
 // inside a string, and the JSON is what a reader wants. Anything else stays
 // as it came.
+//
+// Arguments that hold a byte that is not valid UTF-8 stay as they came too.
+// The decoder puts U+FFFD in the place of such a byte and says nothing, so
+// the JSON read out of the string was no longer what the source held, and
+// no record said so. Left as they came, the writer takes them out and says
+// why, as it does for any data that holds such a byte.
 func functionInput(raw json.RawMessage) json.RawMessage {
 	var s string
-	if json.Unmarshal(raw, &s) != nil || !json.Valid([]byte(s)) {
+	if !utf8.Valid(raw) || json.Unmarshal(raw, &s) != nil || !json.Valid([]byte(s)) {
 		return raw
 	}
 	return json.RawMessage(s)
@@ -1161,6 +1205,53 @@ func later(rec *sessiondata.Record, raw []byte, what string) {
 func copyOf(rec *sessiondata.Record, raw []byte) {
 	rec.Flags = withheld()
 	rec.Parts = []sessiondata.Part{rawPart(raw, "a copy of a record of the thread that started this one")}
+}
+
+// elsewhere reports whether an event the interface showed happened in
+// another thread than the one whose file holds it.
+//
+// A person can ask Codex to review a change, and Codex then starts a thread
+// for the review. While the review runs, Codex writes what the review's
+// thread shows into the file of the thread that asked as well: the same
+// item, under the same id, naming the review's thread and its turn. Read as
+// the asking thread's own, each was a step of the wrong thread, and it took
+// the id from the step of the thread that did the work.
+//
+// Measured on Codex 0.180, 2 sessions a person asked a review in: the
+// thread that asked holds 6 such events, what each review was sent and 4
+// commands, and each names the review's thread, whose own file holds an
+// item of the same id. All 119 such events in the 20 files of 10 other
+// sessions name the thread of their own file.
+//
+// An event that names no thread is read as the file's own.
+func elsewhere(src Source, p *payload) bool {
+	return p.ThreadID != "" && p.ThreadID != src.Thread
+}
+
+// startedElsewhere reports whether a turn's start is the start of a turn of
+// another thread.
+//
+// Codex writes the start of a review's turn into the file of the thread
+// that asked too, as it writes what the review shows, see elsewhere. That
+// event names no thread. It does name the turn it runs under, and a turn of
+// a thread a person started runs under no other. Read as the asking
+// thread's own, it opened a turn there that held nothing.
+//
+// Measured on Codex 0.180: all 21 starts of a turn in 10 threads a person
+// started, with no review asked, name themselves as the turn they run
+// under. The 2 starts of a review's turn written into the 2 threads that
+// asked name the asking thread's turn. Only a thread no thread started is
+// read so: a turn of a thread another thread started names another turn in
+// the thread's own file, in all 11 turns of 10 such threads.
+func startedElsewhere(src Source, p *payload) bool {
+	return src.Parent == "" && p.RootTurnID != "" && p.RootTurnID != p.TurnID
+}
+
+// copyOfOther keeps such an event whole. It gives no id, turn or call, as a
+// copy of the starting thread's history gives none, see copyOf.
+func copyOfOther(rec *sessiondata.Record, raw []byte) {
+	rec.Flags = withheld()
+	rec.Parts = []sessiondata.Part{rawPart(raw, "a copy of a record of another thread of the session")}
 }
 
 // unknown keeps a record this dialect has never measured, whole, and says the

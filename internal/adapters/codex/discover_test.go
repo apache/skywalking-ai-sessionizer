@@ -41,6 +41,9 @@ const (
 	headerEnd = "\n{\"type\":\"turn_context\",\"payload\":{}}\n"
 )
 
+// noVersion is the version of a header that is to hold none.
+const noVersion = "none"
+
 // meta is a thread's header, written as Codex writes it.
 type meta struct {
 	ID        string `json:"id"`
@@ -54,8 +57,17 @@ type meta struct {
 	Prompt    string `json:"base_instructions,omitempty"`
 }
 
+// headerLine is the header as the Codex this adapter reads writes it: one
+// that names no version is given the first version read. noVersion asks for
+// a header with none.
 func headerLine(t *testing.T, m meta) string {
 	t.Helper()
+	switch m.Version {
+	case "":
+		m.Version = "0.180.0"
+	case noVersion:
+		m.Version = ""
+	}
 	b, err := json.Marshal(map[string]any{"timestamp": "2026-12-01T10:00:00.000Z", "ordinal": 0, "type": "session_meta", "payload": m})
 	if err != nil {
 		t.Fatal(err)
@@ -117,34 +129,24 @@ func TestDiscoverGroupsThreadsBySession(t *testing.T) {
 }
 
 // A thread a call started begins with copies of the starting thread's
-// records, and its header says where its own begin. The place is relied on
-// from Codex 0.180: an earlier one gave a place past the file's end for
-// threads that held a turn of their own.
+// records, and its header says where its own begin. A value that is no
+// count is read as none, and the thread is still found.
 func TestDiscoverReadsWhereAThreadsOwnRecordsBegin(t *testing.T) {
 	cases := map[string]struct {
-		version string
-		place   any
-		want    uint64
+		place any
+		want  uint64
 	}{
-		"01a00000-0000-7000-8000-0000000000d1": {"0.180.0", 17, 17},
-		"01a00000-0000-7000-8000-0000000000d2": {"0.181.0-alpha.2", 23, 23},
-		"01a00000-0000-7000-8000-0000000000d3": {"1.0.0", 9, 9},
-		// An earlier version, and a version that can not be read.
-		"01a00000-0000-7000-8000-0000000000d4": {"0.174.0-alpha.17", 17, 0},
-		"01a00000-0000-7000-8000-0000000000d5": {"0.179.9", 17, 0},
-		"01a00000-0000-7000-8000-0000000000d6": {"", 17, 0},
-		"01a00000-0000-7000-8000-0000000000d7": {"next", 17, 0},
-		// A value that is no count is read as none. The thread is still found.
-		"01a00000-0000-7000-8000-0000000000d8": {"0.180.0", "soon", 0},
-		"01a00000-0000-7000-8000-0000000000d9": {"0.180.0", -3, 0},
-		"01a00000-0000-7000-8000-0000000000da": {"0.180.0", nil, 0},
+		"01a00000-0000-7000-8000-0000000000d1": {17, 17},
+		"01a00000-0000-7000-8000-0000000000d2": {"soon", 0},
+		"01a00000-0000-7000-8000-0000000000d3": {-3, 0},
+		"01a00000-0000-7000-8000-0000000000d4": {nil, 0},
 	}
 	root := t.TempDir()
 	writeFile(t, root, rollout("2026/12/01", rootID),
 		headerLine(t, meta{ID: rootID, SessionID: rootID, Origin: "user", Cwd: "/work/project"})+headerEnd)
 	for id, c := range cases {
 		writeFile(t, root, rollout("2026/12/01", id), headerLine(t,
-			meta{ID: id, SessionID: rootID, Parent: rootID, Origin: "subagent", OwnFrom: c.place, Version: c.version})+headerEnd)
+			meta{ID: id, SessionID: rootID, Parent: rootID, Origin: "subagent", OwnFrom: c.place})+headerEnd)
 	}
 
 	sessions, _, _ := discover(t, root)
@@ -153,55 +155,42 @@ func TestDiscoverReadsWhereAThreadsOwnRecordsBegin(t *testing.T) {
 	}
 	for _, src := range sessions[0].Sources {
 		if c, ok := cases[src.Thread]; ok && src.OwnFrom != c.want {
-			t.Errorf("version %q, place %v: own records begin at %d, want %d", c.version, c.place, src.OwnFrom, c.want)
+			t.Errorf("place %v: own records begin at %d, want %d", c.place, src.OwnFrom, c.want)
 		}
 	}
 }
 
-func TestDiscoverNamesTheThreadsAThreadStarted(t *testing.T) {
+// A thread is read from Codex 0.180. One an earlier Codex began, and one
+// whose header gives no version that can be read, is counted and left
+// alone: a person is told it is there. A thread such a thread started is
+// then a thread with no first thread, and is counted as one.
+func TestDiscoverLeavesOutAThreadOfAnEarlierCodex(t *testing.T) {
+	for version, read := range map[string]bool{
+		"0.180.0": true, "0.181.0-alpha.2": true, "1.0.0": true,
+		"0.179.9": false, "0.174.0-alpha.17": false, "0.145.0": false,
+		noVersion: false, "next": false, "0": false, "x.180.0": false, "0.x.0": false,
+	} {
+		root := t.TempDir()
+		writeFile(t, root, rollout("2026/12/01", rootID),
+			headerLine(t, meta{ID: rootID, SessionID: rootID, Origin: "user", Version: version})+headerEnd)
+		sessions, skipped, _ := discover(t, root)
+		want := codex.Skipped{Older: 1}
+		if read {
+			want = codex.Skipped{}
+		}
+		if (len(sessions) == 1) != read || skipped != want || skipped.Total() != want.Older {
+			t.Errorf("version %q: %d sessions, skipped %+v", version, len(sessions), skipped)
+		}
+	}
+
 	root := t.TempDir()
 	writeFile(t, root, rollout("2026/12/01", rootID),
-		headerLine(t, meta{ID: rootID, SessionID: rootID, Origin: "user", Cwd: "/work/project"})+headerEnd)
-	writeFile(t, root, rollout("2026/12/01", childID),
-		headerLine(t, meta{ID: childID, SessionID: rootID, Parent: rootID, Origin: "subagent", Agent: "/root/count"})+headerEnd)
-	writeFile(t, root, rollout("2026/12/01", otherID),
-		headerLine(t, meta{ID: otherID, SessionID: rootID, Parent: rootID, Origin: "subagent", Agent: "/root/words"})+headerEnd)
-	// A thread the first agent started, and a review, which is no agent.
-	writeFile(t, root, rollout("2026/12/02", nestedID),
-		headerLine(t, meta{ID: nestedID, SessionID: rootID, Parent: childID, Origin: "subagent", Agent: "/root/count/lines"})+headerEnd)
-	writeFile(t, root, rollout("2026/12/02", orphanID),
-		headerLine(t, meta{ID: orphanID, SessionID: rootID, Parent: rootID, Origin: "guardian_review"})+headerEnd)
-
-	started := func() map[string]map[string]string {
-		sessions, _, _ := discover(t, root)
-		if len(sessions) != 1 {
-			t.Fatalf("%d sessions", len(sessions))
-		}
-		out := map[string]map[string]string{}
-		for _, src := range sessions[0].Sources {
-			out[src.Thread] = src.Started
-		}
-		return out
-	}
-	want := map[string]map[string]string{
-		rootID:   {"/root/count": childID, "/root/words": otherID},
-		childID:  {"/root/count/lines": nestedID},
-		otherID:  nil,
-		nestedID: nil,
-		orphanID: nil,
-	}
-	if got := started(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("started = %v, want %v", got, want)
-	}
-
-	// Codex refuses a path that is taken. Were two headers to hold one path
-	// all the same, a note with that path would name neither thread.
-	writeFile(t, root, rollout("2026/12/03", goneRoot),
-		headerLine(t, meta{ID: goneRoot, SessionID: rootID, Parent: rootID, Origin: "subagent", Agent: "/root/words"})+headerEnd)
-	want[rootID] = map[string]string{"/root/count": childID}
-	want[goneRoot] = nil
-	if got := started(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("with a shared path, started = %v, want %v", got, want)
+		headerLine(t, meta{ID: rootID, SessionID: rootID, Origin: "user", Version: "0.174.0"})+headerEnd)
+	writeFile(t, root, rollout("2026/12/02", childID),
+		headerLine(t, meta{ID: childID, SessionID: rootID, Parent: rootID, Origin: "subagent"})+headerEnd)
+	sessions, skipped, _ := discover(t, root)
+	if len(sessions) != 0 || skipped != (codex.Skipped{Older: 1, WithoutFirst: 1}) {
+		t.Fatalf("a later thread of an earlier one: sessions=%+v skipped=%+v", sessions, skipped)
 	}
 }
 
@@ -248,8 +237,10 @@ func TestDiscoverCountsWhatItLeaves(t *testing.T) {
 		headerLine(t, meta{ID: otherID, SessionID: otherID})+"\n")
 	writeFile(t, root, "sessions/2026/12/05/"+name(rootID), headerLine(t, meta{ID: rootID})+"\n")
 
-	// Not counted: a header Codex has not finished writing, an empty file,
-	// another file in a day directory, and a thread's file at another depth.
+	// A header Codex has not finished writing and an empty file are read on
+	// the next pass. They are counted by themselves, and are no part of what
+	// is left. Not counted at all: another file in a day directory, and a
+	// thread's file at another depth.
 	writeFile(t, root, "sessions/2026/12/06/"+name(rootID), headerLine(t, meta{ID: rootID, SessionID: rootID}))
 	writeFile(t, root, "sessions/2026/12/07/"+name(rootID), "")
 	writeFile(t, root, "sessions/"+day+"/notes.jsonl", "{}\n")
@@ -259,7 +250,7 @@ func TestDiscoverCountsWhatItLeaves(t *testing.T) {
 	if len(sessions) != 0 || len(warnings) != 0 {
 		t.Fatalf("sessions %+v, warnings %v", sessions, warnings)
 	}
-	want := codex.Skipped{Compressed: 1, Archived: 2, Unreadable: 4}
+	want := codex.Skipped{Compressed: 1, Archived: 2, Unreadable: 4, Starting: 2}
 	if skipped != want || skipped.Total() != 7 {
 		t.Fatalf("skipped = %+v, want %+v", skipped, want)
 	}
@@ -302,14 +293,14 @@ func TestDiscoverCountsAFileItCannotPlace(t *testing.T) {
 		headerLine(t, meta{ID: rootID, SessionID: rootID, Origin: "user"})+headerEnd)
 	writeFile(t, root, "sessions/2026/12/01/notes.txt", "not a thread")
 	writeFile(t, root, rollout("2026/12/02", childID), strings.Repeat("x", 1<<20+1))
-	// A first line Codex is still writing is not counted.
+	// A first line Codex is still writing is no part of what is left.
 	writeFile(t, root, rollout("2026/12/03", nestedID), `{"type":"session_meta","payload":{"id":"`)
 
 	sessions, skipped, warnings := discover(t, root)
 	if len(sessions) != 0 || len(warnings) != 0 {
 		t.Fatalf("sessions=%+v warnings=%v", sessions, warnings)
 	}
-	if skipped.Misnamed != 1 || skipped.Unreadable != 1 || skipped.Total() != 2 {
+	if skipped.Misnamed != 1 || skipped.Unreadable != 1 || skipped.Starting != 1 || skipped.Total() != 2 {
 		t.Fatalf("skipped = %+v", skipped)
 	}
 }

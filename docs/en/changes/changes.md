@@ -157,17 +157,25 @@
 - `codex-local` collects the threads Codex writes on this machine, with nothing to configure in
   Codex. It is on by default, reads `CODEX_HOME` or `~/.codex`, and does nothing where Codex is not
   installed. A session is the thread a person started and every thread Codex started under it, each
-  a stream, and is named by the name Codex's index gives that first thread, or until it gives one by the first line of what the person first typed. Measured on 754 thread files of Codex 0.145 to 0.174, 167,362 records. See
-  [Codex](../setup/codex.md) and the [Codex adapter](../adapters/codex.md).
+  a stream, and is named by the name Codex's index gives that first thread, or until it gives one
+  by the first line of what the person first typed. See [Codex](../setup/codex.md) and the
+  [Codex adapter](../adapters/codex.md).
+- A thread is read when Codex 0.180 or a later Codex began its file. What joins a thread to the
+  thread that started it was measured on that version only, 24 thread files of 12 sessions. A
+  thread an earlier Codex began is counted and not read, and `asz sources` and a pass say how many.
+  The shapes of the records were measured on 754 thread files of Codex 0.145 to 0.174, 167,362
+  records.
 - A thread is collected while its file is plain. Codex compresses a file seven days after its last
   record, and asz does not read a compressed file: it counts it, as it counts a thread a person
   archived and the threads that one started. `asz sources` and a pass say how many.
 - What a person typed is read from the item Codex's interface showed, in a thread a person started.
   The message Codex sent the model holds the same words among text the runtime wrote, and is landed
-  whole.
+  whole. A thread whose header says nothing of what started it, and names no thread it came from,
+  is a person's.
 - A call that started an agent is joined to the thread it started. A turn an error ended is an
-  `error.api` step. An encrypted thought is not landed: its size is named in `dropped`, with the new
-  reason `provider_encrypted`, and its summary is the `thinking` step.
+  `error.api` step, with the error's message as its text. An encrypted thought is not landed: its
+  size is named in `dropped`, with the new reason `provider_encrypted`, and its summary is the
+  `thinking` step.
 - A call a script made inside Codex's `exec` tool is a `tool` step: a command, a call to an MCP
   server, a file change, a search. It is read from the item the interface showed, the only record
   of it, with whether it failed. The files a nested patch changed are a `changes/1` record beside
@@ -187,17 +195,22 @@
 - A Codex agent that finished reports to the thread that started it. The notice Codex writes there,
   a `SubAgentActivity` item of kind `completed`, and the note with what the agent sent back, an
   `agent_message`, are each a `runtime.notification` step, joined to the agent's stream by a
-  `reports` relation as `exact_unique`. The note names its author by path, and the header of the
-  agent's thread holds the same path, so each answer is joined to its own thread when several
-  agents are at work. The task an agent was given is a `context.injection` step of the agent's
-  thread. It is encrypted, so the note holds its size and not its text. Measured on Codex 0.180, 6
-  threads a call started in 3 sessions.
+  `reports` relation as `exact_unique`. The note names its author by path, and the notices in the
+  same file hold that path beside the thread's id, so each answer is joined to its own thread when
+  several agents are at work, also when that thread's file is read passes later. The task an agent
+  was given is a `context.injection` step of the agent's thread. It is encrypted, so the note holds
+  its size and not its text. Measured on Codex 0.180, 6 threads a call started in 3 sessions.
 - A thread a Codex call started no longer shows steps of the thread that made the call. Codex begins
   such a thread's file with a copy of that thread's history, and the header says where the thread's
   own records begin, `subagent_history_start_ordinal`. A copy is landed whole and is no step. Before,
   each such thread held a second system prompt and a turn it never ran, ended as aborted. Measured
-  on Codex 0.180, 6 threads in 3 sessions, 113 copied lines. The place is read from 0.180 on: an
-  earlier Codex gave one past the file's end for 159 of 384 measured threads.
+  on Codex 0.180, 6 threads in 3 sessions, 113 copied lines. An earlier Codex gave a place past the
+  file's end for 159 of 384 measured threads, which is one reason its threads are not read.
+- A review a person asked for, as `codex review` runs one, is a stream of its session, joined
+  through the thread its header names, as a review of a step is. Codex writes what the review's
+  thread shows into the file of the thread that asked too, under the same ids. Those lines are
+  landed whole and are no step of the asking thread, so the review's commands are steps of the
+  review. Measured on Codex 0.180, 2 sessions: 6 such events and 2 such turns.
 - Codex 0.180 writes an event for each response of a review, `raw_response_completed`, in the thread
   that asked. It is kept whole and is no step, where each one would have been a notice. Measured on 8
   thread files of that version.

@@ -52,13 +52,15 @@ Codex's own list.
 
 | Codex | Versions | Collected |
 | --- | --- | --- |
-| the editor extension, `codex exec` and the terminal | 0.145 to 0.174 | yes |
-| `codex exec` and the terminal | 0.180 | yes |
-| Codex 0.175 to 0.179 | not measured | yes, as the versions beside them |
-| Codex before 0.145 | not measured | no |
+| `codex exec`, the terminal and `codex review` | 0.180 | yes |
+| a later Codex | not measured | yes, as 0.180 |
+| Codex before 0.180 | 0.145 to 0.174 measured | no; the thread's file is counted, and asz says so |
 
-Measured on one macOS machine: 754 thread files, 167,362 records, and for Codex 0.180, 20 thread
-files of 10 sessions. What was measured, and what
+A thread's header names the Codex that began its file, and that is the version asz goes by. A
+thread an earlier Codex began is not read, also after Codex 0.180 took it up again.
+
+Measured on one macOS machine: for Codex 0.180, 24 thread files of 12 sessions, and for Codex 0.145
+to 0.174, 754 thread files holding 167,362 records. What was measured, and what
 Codex's code holds that was not, is on the [Codex adapter](../adapters/codex.md) page.
 
 ## Limits
@@ -73,5 +75,6 @@ Codex's code holds that was not, is on the [Codex adapter](../adapters/codex.md)
   is encrypted.
 - A thread Codex starts by itself to review a step is collected as a stream of its session. Nothing
   says which step it reviewed.
+- A thread that Codex before 0.180 began is not collected, nor are the threads it started.
 
 What each Codex record becomes is on the [Codex adapter](../adapters/codex.md) page.
