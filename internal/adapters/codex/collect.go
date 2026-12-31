@@ -129,7 +129,8 @@ func (c *Collector) CollectAll(filter func(Session) bool) (*Stats, error) {
 	st.Errors = append(st.Errors, warnings...)
 	// So does a file whose header is not written yet. It names no session,
 	// and can be a new thread of any: a session read to its end without it
-	// is not known to be complete.
+	// is not known to be complete. One that stays so is given up on after
+	// headerSettle, and holds nothing back.
 	st.Outcomes.Unattributed = len(warnings) > 0 || skipped.Starting > 0
 	// No setting collects a session that started inside the storage root:
 	// it is a judge evaluator's. The root is made before any collector runs.

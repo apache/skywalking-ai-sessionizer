@@ -32,6 +32,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/apache/skywalking-ai-sessionizer/internal/storage"
 )
@@ -60,6 +61,15 @@ const (
 	// 754 measured headers was 48,746 bytes: a header carries the system
 	// prompt.
 	maxHeaderBytes = 1 << 20
+	// headerSettle is how long a file whose header has no end is left alone
+	// before it is called unreadable. Codex writes the header when it makes
+	// the file, so a pass can meet it half written, and only for a moment.
+	// A Codex that was stopped then leaves it so for good: 4 of 40 stopped
+	// as they made the file left an empty one or a header cut short, and no
+	// later run repaired it. That was measured in the review of this
+	// adapter and not on this machine. A file given up on too early costs
+	// little, since every pass reads its header again.
+	headerSettle = 10 * time.Minute
 )
 
 // threadID is the shape of a thread's id, and so of a session's, which is the
@@ -205,7 +215,8 @@ type Skipped struct {
 	// Older counts files a Codex before 0.180 began, and files whose header
 	// gives no version this adapter can read. See minMinor.
 	Older int
-	// Starting counts files whose header Codex has not finished writing.
+	// Starting counts files whose header Codex has not finished writing, and
+	// that were written within headerSettle. An older one is Unreadable.
 	// Such a file is read on the next pass, so it is no part of Total. It
 	// is counted because the pass has not seen every thread: the file
 	// names no session yet, and can be a thread of any.
@@ -436,13 +447,16 @@ func readSource(root, rel, thread string, skipped *Skipped) (src Source, cwd str
 		return Source{}, "", false, fmt.Errorf("codex: %s: %w", p, err)
 	}
 	// A first line with no end is a file Codex is creating right now. It is
-	// not counted: the next pass reads it whole. One that has no end within
-	// the bound is no header this adapter reads, and waiting does not help.
+	// not counted: the next pass reads it whole. Waiting does not help one
+	// that has no end within the bound, or one nothing has written for a
+	// while: each is counted. While a file is waited for, no session is known
+	// to be read to its end, so one waited for without end kept the judge
+	// from every session, and nothing named the file.
 	if !complete {
-		if len(line) >= maxHeaderBytes {
-			skipped.Unreadable++
-		} else {
+		if len(line) < maxHeaderBytes && writtenLately(p) {
 			skipped.Starting++
+		} else {
+			skipped.Unreadable++
 		}
 		return Source{}, "", false, nil
 	}
@@ -505,6 +519,15 @@ func since(version string, minor uint64) bool {
 		return false
 	}
 	return major > 0 || got >= minor
+}
+
+// writtenLately reports whether a file was written within headerSettle. It is
+// asked after the file was read, so a header finished in between counts as
+// lately and is read on the next pass. So does a file that cannot be asked:
+// the next pass finds out what became of it.
+func writtenLately(p string) bool {
+	info, err := os.Stat(p)
+	return err != nil || time.Since(info.ModTime()) < headerSettle
 }
 
 // firstLine reads a file's first line, without its line end. It reports false

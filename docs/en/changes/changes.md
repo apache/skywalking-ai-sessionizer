@@ -168,6 +168,9 @@
 - A thread is collected while its file is plain. Codex compresses a file seven days after its last
   record, and asz does not read a compressed file: it counts it, as it counts a thread a person
   archived and the threads that one started. `asz sources` and a pass say how many.
+- A thread file whose header Codex has not finished holds back the automatic judge, since it can be
+  a thread of any session. When nothing has written it for 10 minutes, it is counted as one that
+  cannot be read, and holds nothing back.
 - What a person typed is read from the item Codex's interface showed, in a thread a person started.
   The message Codex sent the model holds the same words among text the runtime wrote, and is landed
   whole. A thread whose header says nothing of what started it, and names no thread it came from,

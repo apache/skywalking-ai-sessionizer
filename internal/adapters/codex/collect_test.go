@@ -24,6 +24,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/codex"
 	"github.com/apache/skywalking-ai-sessionizer/internal/storage"
@@ -280,6 +281,50 @@ func TestCollectIsNotCompleteBesideAFileStillStarting(t *testing.T) {
 	}
 	if o, _ := st.Outcomes.Of(rootID); o != storage.OutcomeUnknown {
 		t.Fatalf("the session's outcome is %q, want unknown", o)
+	}
+}
+
+// A Codex stopped as it made a thread's file leaves the file empty or its
+// header cut short, for good. Waited for without end, one such file kept
+// every session from being known as complete. It is waited for while it is
+// new, then counted, and the sessions beside it are complete again. A header
+// finished after all is read, so nothing is lost by giving up.
+func TestCollectGivesUpOnAHeaderNeverFinished(t *testing.T) {
+	whole := headerLine(t, meta{ID: childID, SessionID: rootID, Origin: "subagent", Parent: rootID}) + "\n"
+	for name, head := range map[string]string{"empty": "", "cut short": whole[:40], "all but its line end": whole[:len(whole)-1]} {
+		src, zone := t.TempDir(), storage.NewZone(t.TempDir())
+		newThread(t, src, rollout("2026/12/01", rootID), meta{ID: rootID, SessionID: rootID, Origin: "user"}).add(1)
+		rel := rollout("2026/12/01", childID)
+		for _, c := range []struct {
+			age                  time.Duration
+			starting, unreadable int
+			outcome              storage.Outcome
+		}{
+			{0, 1, 0, storage.OutcomeUnknown},
+			{9 * time.Minute, 1, 0, storage.OutcomeUnknown},
+			{11 * time.Minute, 0, 1, storage.OutcomeComplete},
+			{30 * 24 * time.Hour, 0, 1, storage.OutcomeComplete},
+		} {
+			writeFile(t, src, rel, head)
+			at := time.Now().Add(-c.age)
+			if err := os.Chtimes(filepath.Join(src, filepath.FromSlash(rel)), at, at); err != nil {
+				t.Fatal(err)
+			}
+			st := collect(t, src, zone, 0)
+			if o, _ := st.Outcomes.Of(rootID); o != c.outcome || st.Skipped.Starting != c.starting ||
+				st.Skipped.Unreadable != c.unreadable || st.Skipped.Total() != c.unreadable {
+				t.Errorf("%s, written %v ago: outcome %q, skipped %+v", name, c.age, o, st.Skipped)
+			}
+		}
+		// Finished after it was given up on, and still old: it is read.
+		writeFile(t, src, rel, whole)
+		at := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(filepath.Join(src, filepath.FromSlash(rel)), at, at); err != nil {
+			t.Fatal(err)
+		}
+		if st := collect(t, src, zone, 0); st.SourcesLanded != 1 || st.Skipped.Total() != 0 || st.Outcomes.Unattributed {
+			t.Errorf("%s, finished later: landed %d, skipped %+v", name, st.SourcesLanded, st.Skipped)
+		}
 	}
 }
 

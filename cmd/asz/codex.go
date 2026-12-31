@@ -97,7 +97,7 @@ func codexNotCollected(s codex.Skipped) []string {
 		out = append(out, fmt.Sprintf("%d thread file(s) a Codex before 0.180 began, or whose header gives no version that can be read; a thread is read from Codex 0.180", s.Older))
 	}
 	if s.Unreadable > 0 {
-		out = append(out, fmt.Sprintf("%d thread file(s) whose first line is not a header that names the file's thread and its session", s.Unreadable))
+		out = append(out, fmt.Sprintf("%d thread file(s) whose first line is not a header that names the file's thread and its session, or was never finished", s.Unreadable))
 	}
 	if s.Own > 0 {
 		out = append(out, fmt.Sprintf("%d session(s) that started inside the storage root: a judge evaluator's, never collected", s.Own))

@@ -76,7 +76,10 @@ of another shape is refused: it could name a path outside the root.
 
 A file whose first line Codex has not finished writing is read on the next pass. It names no
 session yet, and can be a new thread of any. So a pass that met one does not say that any session
-was read to its end.
+was read to its end, and the automatic judge waits. A Codex that was stopped as it made the file
+leaves it empty or its first line cut short, and does not repair it. So a file whose first line has
+no end and that nothing has written for 10 minutes is counted and left, as a file with another
+header is, and holds nothing back. Each pass still reads its first line again.
 
 A file only grows, so it is read by position, and the position is kept across restarts. Each line
 is one record:
