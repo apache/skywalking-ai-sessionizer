@@ -134,14 +134,14 @@ keep no session, and this is the second wall.
 | Talk | what a person sent and the turn it opened |
 | `llm.call` | none: no item names the response it came from |
 | `message.external` | an `item_completed` whose item is `UserMessage`, in a thread a person started |
-| `message.assistant` | a `message` item with `role` `assistant` |
+| `message.assistant` | a `message` item with `role` `assistant`; and what a tool said to the person, an `item_completed` whose item is `AgentMessage` with `delivery` `async` |
 | `thinking` | a `reasoning` item |
 | `tool` | `function_call` or `custom_tool_call`, joined to its output by `call_id`; and a call a script made, the item of an `item_completed` whose id starts with `exec-` |
 | `agent.call` | the call a `SubAgentActivity` item of kind `started` names |
 | `agent.launch_ack` | the result of that call |
 | `agent.output` | the started thread's last response |
-| `context.injection` | `session_meta`; and an `agent_message` item whose author is not a thread this one started |
-| `runtime.notification` | an `item_completed` whose item is `SubAgentActivity` of kind `completed`; and an `agent_message` item from a thread this one started |
+| `context.injection` | `session_meta`; and an `agent_message` item that is not the answer of a thread this one started |
+| `runtime.notification` | an `item_completed` whose item is `SubAgentActivity` of kind `completed`; and an `agent_message` item with the answer of a thread this one started |
 | `error.api` | a `task_complete` that carries `error` |
 | `control.command` | a command a person ran: an `item_completed` whose item is `CommandExecution` with `source` `user_shell` |
 | `control.notice` | `turn_aborted`, and a record of a type never measured |
@@ -158,8 +158,9 @@ holds a command: see [Calls a script made](#calls-a-script-made).
 
 One of the two is the step, and the other is landed whole and is no step. The `response_item` is
 the step for what the model produced: it carries the item's id and its turn, and a tool call is
-joined to its result there. The shown item is the step for the three things no `response_item` says:
-what a person typed, which call started which thread, and what a call a script made did.
+joined to its result there. The shown item is the step for what no `response_item` says: what a
+person typed, what a command a person ran did, what a tool said to the person, which call started
+which thread, and what a call a script made did.
 
 ### Calls a script made
 
@@ -211,6 +212,24 @@ record of the response and the command's own item, and neither says a person was
 
 The result keeps the event whole in `data` beside its text. The exit code, the working directory,
 what was found by a search, and the times Codex measured around the call are in no other record.
+
+### How a script ended
+
+The script itself is a call of the exchange, and its output says how it ended. Codex puts a head
+before what the script printed: one line that says how it ended, and one with the time it took. The
+result's `failed` is read from that head, in the output of `exec` and in the output of `wait`, which
+returns what a script that was still running did since. Measured on Codex 0.180:
+
+| The head begins with | Outputs | `failed` |
+| --- | --- | --- |
+| `Script completed` | 34, one of them of `wait` | false |
+| `Script failed`, for a script that threw | 3, one of them of `wait` | true |
+| `Script running with cell ID` | 2 | not stated |
+| `Script terminated`, read in Codex's code (openai/codex `ad64a55`) and not measured | 0 | not stated |
+| no head, for a script a person interrupted: `aborted by user after` and a time | 2 | not stated |
+
+An output does not name its tool, so the head is told by both its lines. A script that completed can
+have run a command that failed. That command is a step of its own, with its own `failed`.
 
 ### The files a patch changed
 
@@ -294,6 +313,19 @@ A text piece is text. An image a person pasted is recorded as a data URL and lan
 measured. An image given by its path on the person's disk is not read from that disk: the piece is
 kept as it came, 182 measured.
 
+### What a tool said to the person
+
+Two tools speak to the person while the agent works, `send_message_to_user_async` and
+`request_user_input_async`. Codex shows what they were given as an `AgentMessage` item, and no
+message of the exchange holds it. Such an item has `delivery` `async`, and its id is the `call_id`
+of the call. It is a `message.assistant` step, and the call stays a `tool` step beside it. Any other
+`AgentMessage` item is a second copy of a message, under that message's id, in 60 of 60 measured on
+Codex 0.180.
+
+Measured on Codex 0.180, one call of each tool, with `send_message_to_user_async` turned on: the
+feature is off by default there. That tool was not there for a script or for an agent a call
+started, tried once each.
+
 ### Model output without a model call
 
 A `token_usage_record` names the response it counts, under `response_id`. No item names a response.
@@ -355,12 +387,16 @@ The note names its author by path and names no thread. Both `SubAgentActivity` n
 path of the started thread's agent, `agent_path`, beside the thread's id. So a thread is given the
 threads it started, by path, from the notices of its own file:
 
-- **What a started thread sent back** has an author this thread started. It is a second
-  `runtime.notification` step, with the note's text, and a `reports` relation joins it to that
-  thread's stream as `exact_unique`. With several agents at work, each answer is joined to the
-  thread it came from.
+- **The answer of a started thread** has an author this thread started, and its text begins with
+  `Message Type: FINAL_ANSWER`. It is a second `runtime.notification` step, with the note's text,
+  and a `reports` relation joins it to that thread's stream as `exact_unique`. With several agents
+  at work, each answer is joined to the thread it came from.
+- **A message an agent sent while it worked** begins with `Message Type: MESSAGE`. It is not what
+  the agent produced, so it reports nothing. It is a `context.injection` step of the thread that
+  received it. Its text names the sender. What it says is encrypted, as a task is: both measured
+  messages are so.
 - **The task an agent was given**, and a note whose author no notice of the file names, is a
-  `context.injection` step of the thread that received it.
+  `context.injection` step too.
 
 The header of the started thread holds the same path, and is not what joins the answer. That file
 can appear a pass after the answer was read, and Codex compresses it after seven days. A landed
@@ -390,7 +426,7 @@ turn:
 
 The task's bytes are the `message` argument of the call that started the thread, byte for byte.
 They are not landed in the note, and their size is kept as a `dropped` entry. So the task an agent
-was given cannot be read in either thread, and what it sent back can.
+was given cannot be read in either thread, and its answer can.
 
 No `result_of` relation joins a child's output to its call. The call's result is an
 acknowledgement, and the answer names no call. A reader goes from the call to the child's stream by
@@ -528,7 +564,7 @@ system prompt and for the tool schemas as well, since it could hold either.
 | the thought itself | encrypted; only a summary is read, when there is one |
 | the call that started a review thread | no record names it; the thread that started it is read from the review thread's own header |
 | a child's result joined to its call | the `agent_message` that carries it names no call. It is joined to the child's stream, as the call is |
-| the task an agent was given | the provider encrypted it, in the call and in the note that carries it; the note holds its size |
+| the task an agent was given, and what it sent while it worked | the provider encrypted it, in the call and in the note that carries it; the note holds its size |
 | context epochs | `compacted` and `compaction` are landed whole, so a stream is one epoch |
 | an interruption as a step | `turn_aborted` lands as a notice |
 | a person's approval of a step | no record is written; see [above](#calls-a-script-made). Only a refusal is a `control.permission` step, so a count of what a person decided holds no approval |
@@ -537,6 +573,7 @@ system prompt and for the tool schemas as well, since it could hold either.
 | an image given by its path | the person's disk is not read |
 | which files a command changed | only a patch names its files; see [above](#the-files-a-patch-changed). A patch asked for outside a script, by an `apply_patch` call of the exchange, holds its text and is not decoded: none is in the 642 files |
 | the `exec` call a nested call ran under | no record names it; see [above](#calls-a-script-made) |
-| whether a call of the exchange failed, and how long it took | the item that says so, with the call's own id, is landed whole; an output states neither |
+| whether a call of the exchange failed, unless it ran a script | the item that says so, with the call's own id, is landed whole; the output does not state it. A script's output does; see [above](#how-a-script-ended) |
+| how long a call of the exchange took | the same item says so and is landed whole; the head of a script's output states it, and is kept in the result's text |
 | a thread Codex before 0.180 began | not read, and counted; see [above](#where-the-data-comes-from) |
 | what was not measured | Codex's code holds an older way of writing a thread's history, an older set of agent tools, and a second file name for a thread a person took back. None was on the measured machine, so none is read. A file with that name is counted. |

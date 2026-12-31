@@ -64,10 +64,11 @@ var glossary = model.NewGlossary(Dialect,
 	// ---- steps ----
 	model.Term{Unified: model.KindMessageExternal, Native: "UserMessage", Where: "the item of item_completed, in a thread a person started",
 		Note: "the message Codex sent the model holds the same words among text the runtime wrote, and is landed whole"},
-	model.Term{Unified: model.KindMessageAssistant, Native: "message, role assistant", Where: "response_item"},
+	model.Term{Unified: model.KindMessageAssistant, Native: "message, role assistant", Where: "response_item",
+		Note: "also the AgentMessage item of an item_completed whose delivery is async: what a tool said to the person while the agent worked"},
 	model.Term{Unified: model.KindMessageSynthetic, Note: "not read: no measured message is marked as written by Codex itself"},
 	model.Term{Unified: model.KindContextInjection, Native: "session_meta", Where: "the first line of a thread's file",
-		Note: "the system prompt Codex sent; also an agent_message whose author is not a thread this one started, as the task an agent was given; " +
+		Note: "the system prompt Codex sent; also an agent_message that is not the answer of a thread this one started, as the task an agent was given and what an agent sent while it worked; " +
 			"a message in the user or the developer role is landed whole and is no step"},
 	model.Term{Unified: model.KindLLMCall, Note: "no equivalent: Codex records what the model said and not which response said it"},
 	model.Term{Unified: model.KindThinking, Native: "reasoning", Where: "response_item",
@@ -82,7 +83,7 @@ var glossary = model.NewGlossary(Dialect,
 	model.Term{Unified: model.KindAgentOutput, Note: "derived from a thread's last response; the agent_message that carries it to the thread that started it is a runtime.notification step there"},
 	model.Term{Unified: model.KindRuntimeNotification, Native: "SubAgentActivity, kind completed", Where: "the item of item_completed",
 		Note: "written in the thread that started another, when that one's turn is over; it names the thread. " +
-			"Also the agent_message a started thread sent back, which names the thread by its agent's path"},
+			"Also the agent_message with a started thread's answer, which names the thread by its agent's path"},
 	model.Term{Unified: model.KindEpochBoundary, Note: "not read: compacted and compaction are landed whole"},
 	model.Term{Unified: model.KindEpochSummary, Note: "not read: compacted and compaction are landed whole"},
 	model.Term{Unified: model.KindHistoryChange, Note: "never: Codex records no model request, so no call's history is compared"},
@@ -102,7 +103,7 @@ var glossary = model.NewGlossary(Dialect,
 	// ---- relations ----
 	model.Term{Unified: model.RelStarts, Native: "agent_thread_id", Where: "item_completed, item SubAgentActivity of kind started",
 		Note: "a thread Codex starts by itself to review a step is named by no record of the thread it came from"},
-	model.Term{Unified: model.RelReports, Note: "derived: the notice that a thread ended names the thread, and the note it sent back names its agent's path, which the thread's header holds, so the join is exact"},
+	model.Term{Unified: model.RelReports, Note: "derived: the notice that a thread ended names the thread, and the note with its answer names its agent's path, which the notices hold beside the thread's id, so the join is exact"},
 	model.Term{Unified: model.RelEndsWith, Note: "derived from a thread's last response"},
 	model.Term{Unified: model.RelResultOf, Native: "call_id", Where: "function_call_output and custom_tool_call_output",
 		Note: "what a started thread produced is not joined to the call that started it: that call's result only says the thread started"},
@@ -137,7 +138,7 @@ var glossary = model.NewGlossary(Dialect,
 
 	// ---- what began a turn ----
 	model.Term{Unified: model.TriggerExternal, Native: "UserMessage", Where: "the item of item_completed, in a thread a person started"},
-	model.Term{Unified: model.TriggerNotification, Note: "derived: an item_completed whose item is SubAgentActivity of kind completed, and an agent_message from a thread this one started"},
+	model.Term{Unified: model.TriggerNotification, Note: "derived: an item_completed whose item is SubAgentActivity of kind completed, and an agent_message with the answer of a thread this one started"},
 	model.Term{Unified: model.TriggerUnknown, Note: "derived"},
 
 	model.Term{Unified: model.ClassTurnCall, Note: "no equivalent: Codex records no model request, so no call's history is compared"},

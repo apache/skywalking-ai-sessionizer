@@ -21,6 +21,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"reflect"
 	"testing"
 
 	"github.com/apache/skywalking-ai-sessionizer/internal/parse"
@@ -208,5 +209,53 @@ func TestCollectJoinsNoAnswerByACopiedNotice(t *testing.T) {
 	rec := landedByID(t, zone, rootID)["am_1"]
 	if rec == nil || rec.Child != "" || rec.Trigger != "" {
 		t.Fatalf("the note, after a copied notice of its author's path: %+v", rec)
+	}
+}
+
+// What a reader is given for the three things only one record says: a script
+// that threw is a failed step, what a tool said to the person is a message
+// beside that tool's step, and what an agent sends while it works is no
+// report. The message and the call it came from share an id, and neither
+// takes the other's place.
+func TestCollectShowsAFailedScriptAMessageAndNoEarlyReport(t *testing.T) {
+	src, zone := t.TempDir(), storage.NewZone(t.TempDir())
+	root := newThread(t, src, rollout("2026/12/01", rootID), meta{ID: rootID, SessionID: rootID, Origin: "user"})
+	root.write(envelope("event_msg", `{"type":"task_started","turn_id":"`+turnID+`"}`) + "\n")
+	root.write(item(`"type":"custom_tool_call","id":"ctc_1","call_id":"call_1","name":"exec","input":"throw 1"`) + "\n")
+	root.write(item(`"type":"custom_tool_call_output","id":"out_1","call_id":"call_1","output":[{"type":"input_text","text":"Script failed\nWall time 0.0 seconds\nOutput:\n"},{"type":"input_text","text":"Script error:\n1"}]`) + "\n")
+	root.write(item(`"type":"function_call","id":"fc_2","call_id":"call_2","name":"send_message_to_user_async","arguments":"{\"message\":\"half done\"}"`) + "\n")
+	root.write(shown(`{"type":"AgentMessage","id":"call_2","content":[{"type":"Text","text":"half done"}],"phase":"final_answer","delivery":"async"}`) + "\n")
+	root.write(item(`"type":"function_call_output","id":"out_2","call_id":"call_2","output":"{\"accepted\":true}"`) + "\n")
+	root.write(notice("started", "call_9", childID, helperPath))
+	root.write(item(`"type":"agent_message","id":"am_1","author":"`+helperPath+`","recipient":"/root",`+
+		`"content":[{"type":"input_text","text":"Message Type: MESSAGE\nPayload:\nhalf"}]`) + "\n")
+	root.write(answer("am_2", helperPath))
+	newThread(t, src, rollout("2026/12/01", childID), meta{ID: childID, SessionID: rootID, Origin: "subagent", Parent: rootID, Agent: helperPath})
+	if st := collect(t, src, zone, 0); !st.Complete() {
+		t.Fatalf("the pass: %+v", st)
+	}
+	d := builtDoc(t, zone, rootID)
+
+	failed := map[string]*bool{}
+	for _, n := range kindIn(d, model.KindTool) {
+		failed[n.Name] = n.Failed
+	}
+	if f, ok := failed["exec"]; !ok || f == nil || !*f {
+		t.Errorf("the script that threw: %v", failed)
+	}
+	if f, ok := failed["send_message_to_user_async"]; !ok || f != nil {
+		t.Errorf("the tool that spoke to the person: %v", failed)
+	}
+	if said := kindIn(d, model.KindMessageAssistant); len(said) != 1 || said[0].Text != "half done" {
+		t.Errorf("messages: %+v", said)
+	}
+	var reports []string
+	for _, rel := range d.Relations {
+		if rel.Type == model.RelReports {
+			reports = append(reports, rel.To)
+		}
+	}
+	if !reflect.DeepEqual(reports, []string{"stream/" + childID}) {
+		t.Errorf("reports: %v", reports)
 	}
 }

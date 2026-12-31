@@ -255,6 +255,7 @@ func TestACallStartsItsThread(t *testing.T) {
 // that was waiting.
 func TestAnAgentReportsToTheThreadThatStartedIt(t *testing.T) {
 	_, d := landedFixture(t)
+	const sentBack = "Message Type: FINAL_ANSWER\nTask name: /root\nSender: /root/fixer\nPayload:\nFixed the mean."
 	said := map[string]placed{}
 	for _, n := range kindIn(d, model.KindRuntimeNotification) {
 		if n.Stream != storage.StreamMain {
@@ -262,7 +263,7 @@ func TestAnAgentReportsToTheThreadThatStartedIt(t *testing.T) {
 		}
 		said[n.Text] = n
 	}
-	ended, answer := said["/root/fixer\ncompleted"], said["Fixed the mean."]
+	ended, answer := said["/root/fixer\ncompleted"], said[sentBack]
 	if len(said) != 2 || ended.ID == "" || answer.ID == "" || ended.run != answer.run {
 		t.Fatalf("notifications: %+v", said)
 	}
@@ -282,7 +283,7 @@ func TestAnAgentReportsToTheThreadThatStartedIt(t *testing.T) {
 	// The task the agent was given is no report. It was put into the
 	// agent's own context.
 	for _, n := range kindIn(d, model.KindContextInjection) {
-		if n.Text == "Fixed the mean." {
+		if n.Text == sentBack {
 			t.Errorf("%s: what the agent sent back is also an injection", n.ID)
 		}
 	}

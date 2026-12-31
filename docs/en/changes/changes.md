@@ -200,7 +200,12 @@
   same file hold that path beside the thread's id, so each answer is joined to its own thread when
   several agents are at work, also when that thread's file is read passes later. The task an agent
   was given is a `context.injection` step of the agent's thread. It is encrypted, so the note holds
-  its size and not its text. Measured on Codex 0.180, 6 threads a call started in 3 sessions.
+  its size and not its text. Measured on Codex 0.180, 6 threads a call started in 3 sessions. A
+  message an agent sent while it worked is a `context.injection` step too, and reports nothing.
+- What a Codex tool said to the person while the agent worked, `send_message_to_user_async` or
+  `request_user_input_async`, is a `message.assistant` step. Only the item the interface showed
+  holds it as a message. A script that threw is a failed `tool` step: the head of its output says
+  how it ended. Measured on Codex 0.180, 2 such messages and 3 such scripts.
 - A thread a Codex call started no longer shows steps of the thread that made the call. Codex begins
   such a thread's file with a copy of that thread's history, and the header says where the thread's
   own records begin, `subagent_history_start_ordinal`. A copy is landed whole and is no step. Before,

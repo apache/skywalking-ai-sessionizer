@@ -107,6 +107,18 @@ const (
 	flagInjected  = "injected"
 )
 
+// noteAnswer is how the text of a note begins when it carries what an agent
+// produced (inter_agent_completion_message.rs, openai/codex ad64a55). A task
+// and a message sent while the agent works begin with a word of their own.
+const noteAnswer = "Message Type: FINAL_ANSWER\n"
+
+// saidItem is the item for something the agent said to the person, and
+// deliveryAsync is how it is marked when a tool sent it.
+const (
+	saidItem      = "AgentMessage"
+	deliveryAsync = "async"
+)
+
 // answerOutput is the type of a piece of text in a message the model
 // returned. originReview is what a header says started a thread Codex
 // started by itself to review a step. The two words are the ones a review
@@ -169,8 +181,7 @@ var (
 	}
 	laterEvents = map[string]bool{
 		// item_completed is what the interface showed, a second copy of
-		// what the items already say, but for what a person typed, for
-		// which call started a thread, and for a call a script made.
+		// what the items already say, but for what convertShown reads.
 		// token_count repeats the usage record.
 		"item_completed": true, "token_count": true, "thread_settings_applied": true,
 		// Codex 0.180 writes this in the thread that asked for a review,
@@ -488,6 +499,10 @@ type shownItem struct {
 	Thread  string          `json:"agent_thread_id"`
 	Agent   string          `json:"agent_path"`
 
+	// How something the agent said reached the person: "async" for what a
+	// tool sent, and nothing for a message of the exchange.
+	Delivery string `json:"delivery"`
+
 	// What a call a script made was given, each under the name its type
 	// of item uses, who asked for it, and how the call ended.
 	Source    string          `json:"source"`
@@ -508,9 +523,9 @@ type shownItem struct {
 
 // convertShown reads an item the interface showed, and reports whether it is
 // one this dialect describes. Most are a second copy of an item of the
-// exchange. Four say what no item of the exchange does: what a person typed,
-// what a command a person ran did, which call started which thread, and what
-// a call a script made did.
+// exchange. Five say what no item of the exchange does: what a person typed,
+// what a command a person ran did, what a tool said to the person, which call
+// started which thread, and what a call a script made did.
 func convertShown(rec *sessiondata.Record, src Source, p *payload, pl json.RawMessage) bool {
 	var it shownItem
 	if json.Unmarshal(p.Item, &it) != nil {
@@ -525,6 +540,8 @@ func convertShown(rec *sessiondata.Record, src Source, p *payload, pl json.RawMe
 		convertEnd(rec, src, p, &it, pl)
 	case it.Type == commandItem && it.Source == sourcePerson:
 		return convertCommand(rec, p, &it, pl)
+	case it.Type == saidItem && it.Delivery == deliveryAsync && it.ID != "":
+		convertSaid(rec, p, &it)
 	case strings.HasPrefix(it.ID, nestedPrefix):
 		return convertNested(rec, src, p, &it, pl)
 	default:
@@ -551,6 +568,26 @@ func convertInput(rec *sessiondata.Record, p *payload, it *shownItem) {
 	rec.Trigger = model.TriggerExternal
 	rec.Flags = []string{"external_input"}
 	rec.Parts = orWhole(pieces(it.Content, "input", inputPiece), p.Item, "the input holds no content")
+}
+
+// convertSaid reads what the agent said to the person through a tool.
+//
+// Two tools speak to the person while the agent works:
+// send_message_to_user_async and request_user_input_async. Codex shows what
+// they were given as something the agent said, and no message of the
+// exchange holds it. Every other item of this type is a second copy of such
+// a message, under that message's id: 60 of 60 measured on Codex 0.180.
+// Read as a copy too, a message the person saw was only an argument of a
+// tool call.
+//
+// The item is marked, and its id is the call's: 2 of 2 measured, one of
+// each tool. The call and its result stay a tool step of their own. The
+// first tool was not there for a script or for an agent a call started,
+// tried once each.
+func convertSaid(rec *sessiondata.Record, p *payload, it *shownItem) {
+	rec.ID, rec.Run = it.ID, p.TurnID
+	rec.From = sessiondata.FromAgent
+	rec.Parts = orWhole(pieces(it.Content, "message", textPiece("Text", sessiondata.PartText)), p.Item, "the message holds no content")
 }
 
 // convertCommand reads a command a person ran, and reports whether it is one
@@ -862,11 +899,12 @@ func convertItem(rec *sessiondata.Record, src Source, p *payload, raw []byte) {
 		}
 		setItem(rec, p, sessiondata.FromRuntime, parts)
 		rec.Dropped = append(rec.Dropped, dropped...)
-		if thread := src.Started[p.Author]; thread != "" {
-			// What a thread this one started sent back. The note names its
+		thread := src.Started[p.Author]
+		if thread != "" && strings.HasPrefix(parts[0].Text, noteAnswer) {
+			// What a thread this one started produced. The note names its
 			// author by path, and the notices of that thread in this file
 			// hold the same path beside the thread's id, so the record says
-			// which stream reports here. All 6 measured answers name a
+			// which stream reports here. All 8 measured answers name a
 			// thread so. Codex gives no path twice: a second start under a
 			// taken name was refused, measured once, after the first agent
 			// had ended.
@@ -874,9 +912,11 @@ func convertItem(rec *sessiondata.Record, src Source, p *payload, raw []byte) {
 			rec.Child = streamOf(src.Session, thread)
 			return
 		}
-		// A task from the thread that started this one, or a note whose
-		// author no notice of this file names. It was put into this
-		// thread's context.
+		// A task from the thread that started this one, a message an agent
+		// sent while it worked, or a note whose author no notice of this
+		// file names. It was put into this thread's context. A message sent
+		// at work is not what the agent produced: joined as that, an agent
+		// reported before it was done, and once more when it was.
 		rec.Flags = []string{flagInjected}
 	default:
 		undescribed(rec, raw, laterItems, "item", p.Type)
@@ -889,8 +929,9 @@ func convertItem(rec *sessiondata.Record, src Source, p *payload, raw []byte) {
 // back, as an item of the exchange with an author and a recipient. Neither
 // model wrote it in this form: the runtime put it into the context of the
 // thread that receives it. So it is a step of the thread it was put into:
-// the runtime reporting what a started thread produced, when the author is
-// one this thread started, and material injected into a context otherwise.
+// the runtime reporting what a started thread produced, when the note is the
+// answer of a thread this one started, and material injected into a context
+// otherwise.
 //
 // Its text says what kind of note it is, who sent it and what it carries.
 // A piece can be content only the provider can read, as a thought is. Those
@@ -898,7 +939,8 @@ func convertItem(rec *sessiondata.Record, src Source, p *payload, raw []byte) {
 // a call started: each got one task, text followed by such a piece of 184 or
 // 204 bytes, and sent one answer back, text alone. The piece is the message
 // argument of the call that started the thread, byte for byte, so the task
-// cannot be read in either thread.
+// cannot be read in either thread. What an agent sent while it worked, 2
+// measured, holds such a piece too: its text says who sent it and not what.
 func noteParts(content json.RawMessage) (parts []sessiondata.Part, dropped []sessiondata.Drop) {
 	var items []json.RawMessage
 	if len(content) == 0 || json.Unmarshal(content, &items) != nil {
@@ -1060,6 +1102,9 @@ func functionInput(raw json.RawMessage) json.RawMessage {
 // list of pieces. The text of a list is its text pieces joined. A list that
 // holds anything but text, such as an image, travels whole beside the text:
 // the source it came from can be removed, and this would be the only copy.
+//
+// Codex writes how a script ended at the head of its output, see scriptEnded.
+// The output of any other tool does not say whether the call failed.
 func resultPart(p *payload) sessiondata.Part {
 	part := sessiondata.Part{Kind: sessiondata.PartResult, Of: p.CallID, State: model.ContentAvailable}
 	out := p.Output
@@ -1069,10 +1114,14 @@ func resultPart(p *payload) sessiondata.Part {
 	var text string
 	if json.Unmarshal(out, &text) == nil {
 		part.Text, part.Bytes = text, len(text)
+		part.Failed = scriptEnded(text)
 		return part
 	}
 	var items []contentItem
 	textOnly := json.Unmarshal(out, &items) == nil
+	if textOnly && len(items) > 0 && items[0].Type == "input_text" {
+		part.Failed = scriptEnded(items[0].Text)
+	}
 	var texts []string
 	for _, it := range items {
 		if it.Type != "input_text" {
@@ -1087,6 +1136,35 @@ func resultPart(p *payload) sessiondata.Part {
 		part.Data, part.Bytes = out, len(out)
 	}
 	return part
+}
+
+// scriptEnded reads how a script ended from the head of its output, and is
+// nil when the head does not say.
+//
+// The exec tool runs a script, and wait returns what a script still running
+// did since. Codex puts a head before what the script printed: how it ended
+// on one line, and the time it took on the next (code_mode/mod.rs and
+// output.rs, openai/codex ad64a55). It is the first piece of a list, or the
+// start of the one string. A script that threw has failed. One that still
+// runs or was terminated did neither. Measured on Codex 0.180: 34 scripts
+// completed, 3 failed, one of them under wait, and 2 were still running.
+//
+// A result does not name its tool, so the head is told by both its lines.
+// What a script printed comes after the head and is never read for it.
+//
+// A script that completed says nothing of the commands it ran. Each of those
+// is a step of its own, with an ending of its own.
+func scriptEnded(head string) *bool {
+	how, rest, _ := strings.Cut(head, "\n")
+	if !strings.HasPrefix(rest, "Wall time ") {
+		return nil
+	}
+	switch how {
+	case "Script completed", "Script failed":
+		failed := how == "Script failed"
+		return &failed
+	}
+	return nil
 }
 
 // launchAck reports whether a result says only that a thread was started.

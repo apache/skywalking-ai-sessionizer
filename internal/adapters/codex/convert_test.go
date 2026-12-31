@@ -235,6 +235,34 @@ func TestConvertAToolResult(t *testing.T) {
 	}
 }
 
+func TestConvertHowAScriptEnded(t *testing.T) {
+	yes, no := true, false
+	for name, c := range map[string]struct {
+		output string
+		failed *bool
+	}{
+		"threw":                      {`[{"type":"input_text","text":"Script failed\nWall time 0.0 seconds\nOutput:\n"},{"type":"input_text","text":"Script error:\nError: made up"}]`, &yes},
+		"completed":                  {`[{"type":"input_text","text":"Script completed\nWall time 0.1 seconds\nOutput:\n"},{"type":"input_text","text":"ok"}]`, &no},
+		"completed and said nothing": {`"Script completed\nWall time 0.1 seconds\nOutput:\n"`, &no},
+		"still runs":                 {`"Script running with cell ID 1\nWall time 1.1 seconds\nOutput:\n"`, nil},
+		"terminated":                 {`"Script terminated\nWall time 1.1 seconds\nOutput:\n"`, nil},
+		"printed the words":          {`[{"type":"input_text","text":"Script completed\nWall time 0.1 seconds\nOutput:\n"},{"type":"input_text","text":"Script failed\nWall time 0.0 seconds\n"}]`, &no},
+		"another tool's words":       {`"Script failed\nto load"`, nil},
+		"another tool's list":        {`[{"type":"input_text","text":"done"},{"type":"input_text","text":"Script failed\nWall time 0.0 seconds\n"}]`, nil},
+		"an image first":             {`[{"type":"input_image","image_url":"data:image/png;base64,AAAA"},{"type":"input_text","text":"Script failed\nWall time 0.0 seconds\n"}]`, nil},
+		"an image after the head":    {`[{"type":"input_text","text":"Script failed\nWall time 0.0 seconds\nOutput:\n"},{"type":"input_image","image_url":"data:image/png;base64,AAAA"}]`, &yes},
+		"nothing":                    {`""`, nil},
+		"no list":                    {`[]`, nil},
+	} {
+		for _, typ := range []string{"function_call_output", "custom_tool_call_output"} {
+			rec := convert(item(`"type":"` + typ + `","id":"out_1","call_id":"call_1","output":` + c.output))
+			if got := rec.Parts[0].Failed; !reflect.DeepEqual(got, c.failed) {
+				t.Errorf("%s, %s: failed = %v", name, typ, got)
+			}
+		}
+	}
+}
+
 func TestConvertUsage(t *testing.T) {
 	rec := convert(envelope("token_usage_record", `{"thread_id":"`+rootID+`","turn_id":"`+turnID+`","response_id":"resp_1",`+
 		`"usage":{"input_tokens":1000,"cached_input_tokens":800,"cache_write_input_tokens":0,"output_tokens":50,"reasoning_output_tokens":20,"total_tokens":1050}}`))
@@ -429,6 +457,37 @@ func TestConvertAShownItemNoPersonTyped(t *testing.T) {
 	said := shown(`{"type":"AgentMessage","id":"item-10","text":"done"}`)
 	if rec := convertIn("user", said); !wholeLine(rec, said) {
 		t.Fatalf("an item the agent produced: %+v", rec)
+	}
+}
+
+// Two tools speak to the person while the agent works. What they were given
+// is in the item the interface showed and in no message of the exchange, so
+// it is something the agent said. Codex marks such an item. Any other of its
+// type is a second copy of a message.
+func TestConvertWhatAToolSaidToThePerson(t *testing.T) {
+	for name, more := range map[string]string{
+		"a message":  `"content":[{"type":"Text","text":"which one?"}],"phase":"final_answer","delivery":"async"`,
+		"a question": `"content":[{"type":"Text","text":"which one?"}],"phase":"final_answer","delivery":"async","questions":[{"title":"which one?","options":null}]`,
+	} {
+		rec := convertIn("user", shown(`{"type":"AgentMessage","id":"call_1",`+more+`}`))
+		if rec.From != sessiondata.FromAgent || rec.ID != "call_1" || rec.Run != turnID || rec.Trigger != "" || len(rec.Flags) != 0 ||
+			!reflect.DeepEqual(kinds(rec), []sessiondata.PartKind{sessiondata.PartText}) || rec.Parts[0].Text != "which one?" {
+			t.Fatalf("%s: %+v", name, rec)
+		}
+	}
+	for name, it := range map[string]string{
+		"a copy of a message":       `{"type":"AgentMessage","id":"msg_1","content":[{"type":"Text","text":"done"}],"phase":"final_answer"}`,
+		"a delivery never measured": `{"type":"AgentMessage","id":"call_1","content":[{"type":"Text","text":"done"}],"delivery":"other"}`,
+		"no id":                     `{"type":"AgentMessage","content":[{"type":"Text","text":"done"}],"delivery":"async"}`,
+	} {
+		line := shown(it)
+		if rec := convertIn("user", line); !wholeLine(rec, line) || rec.ID != "" {
+			t.Fatalf("%s: %+v", name, rec)
+		}
+	}
+	// One with nothing in it keeps the item.
+	if rec := convertIn("user", shown(`{"type":"AgentMessage","id":"call_1","content":[],"delivery":"async"}`)); len(rec.Parts) != 1 || rec.Parts[0].Kind != sessiondata.PartUnknown {
+		t.Fatalf("an empty one: %+v", rec)
 	}
 }
 
@@ -938,6 +997,20 @@ func TestConvertANoteBetweenAgents(t *testing.T) {
 		reported.ID != "am_1" || reported.Run != turnID || reported.From != sessiondata.FromRuntime ||
 		!reflect.DeepEqual(kinds(reported), []sessiondata.PartKind{sessiondata.PartText}) {
 		t.Fatalf("the answer of a started thread: %+v", reported)
+	}
+	// What it sends while it works is not what it produced. Codex keeps its
+	// words from any reader, and its text still says who sent it. The word is
+	// read at the head alone: a payload can hold any words.
+	for name, content := range map[string]string{
+		"a message sent at work": `[{"type":"input_text","text":"Message Type: MESSAGE\nTask name: /root\nSender: /root/helper\nPayload:\n"},{"type":"encrypted_content","encrypted_content":"gAAAAABexample"}]`,
+		"a message that quotes":  `[{"type":"input_text","text":"Message Type: MESSAGE\nPayload:\nMessage Type: FINAL_ANSWER\n7"}]`,
+		"a word never measured":  `[{"type":"input_text","text":"Message Type: OTHER\nPayload:\n7"}]`,
+		"no head at all":         `[{"type":"input_text","text":"7"}]`,
+	} {
+		rec := codex.Convert(starter, 3, 40, []byte(item(`"type":"agent_message","id":"am_4","author":"/root/helper","recipient":"/root","content":`+content)))
+		if rec.Trigger != "" || rec.Child != "" || !reflect.DeepEqual(rec.Flags, []string{"injected"}) || rec.ID != "am_4" {
+			t.Fatalf("%s was read as the answer: %+v", name, rec)
+		}
 	}
 	// With no header that names the author, the note joins nothing.
 	answer := convert(answerLine)
