@@ -255,6 +255,7 @@ func (rejectingClient) Export(*collogspb.ExportLogsServiceRequest) (int64, error
 func (rejectingClient) ExportMetrics(*collmetricspb.ExportMetricsServiceRequest) (int64, error) {
 	return 0, nil
 }
+func (rejectingClient) Sent() int64  { return 0 }
 func (rejectingClient) Close() error { return nil }
 
 // testRefresher builds a refresher over a scenario root, for one pass.

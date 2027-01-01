@@ -202,8 +202,12 @@ func (i *Inbox) List() ([]Waiting, error) {
 const maxHeaderLine = 64 << 10
 
 // headerOf reads one waiting request's header line, and no more.
+//
+// The open is shared. On Windows the move that gives a request its name can
+// still hold the file for a moment after the name appears, and an ordinary
+// open is refused until it lets go.
 func headerOf(path string) (Received, error) {
-	f, err := os.Open(path)
+	f, err := storage.OpenShared(path)
 	if err != nil {
 		return Received{}, err
 	}
@@ -224,11 +228,21 @@ func headerOf(path string) (Received, error) {
 	return header, nil
 }
 
-// Read fills in one waiting request's body.
+// Read fills in one waiting request's body. The open is shared, as in headerOf.
 func (i *Inbox) Read(w *Waiting) error {
-	data, err := os.ReadFile(w.Path)
+	f, err := storage.OpenShared(w.Path)
 	if err != nil {
 		return err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	// A request is complete from the moment it has its name, so its size is final.
+	data := make([]byte, info.Size())
+	if _, err := io.ReadFull(f, data); err != nil {
+		return fmt.Errorf("langsmith: read %s: %w", w.Path, err)
 	}
 	newline := indexByte(data, '\n')
 	if newline < 0 {
