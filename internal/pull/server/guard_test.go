@@ -246,13 +246,20 @@ func TestATokenRunsAtMostItsLimit(t *testing.T) {
 	}()
 	<-entered
 	resp := get(t, s, http.MethodGet, "/", token)
+	close(release)
+	wg.Wait()
 	if resp.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("a request past the limit: %d", resp.StatusCode)
 	}
 	problemOf(t, resp)
-	close(release)
-	wg.Wait()
-	if resp := get(t, s, http.MethodGet, "/", token); resp.StatusCode != http.StatusOK {
+	// The slot is let go once the answer is sent, which can be just after
+	// the client has read it.
+	resp = get(t, s, http.MethodGet, "/", token)
+	for deadline := time.Now().Add(5 * time.Second); resp.StatusCode == http.StatusTooManyRequests && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+		resp = get(t, s, http.MethodGet, "/", token)
+	}
+	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("a freed slot: %d", resp.StatusCode)
 	}
 }

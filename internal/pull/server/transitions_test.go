@@ -895,9 +895,15 @@ func TestRecoveryWaitsForAFreezeSlot(t *testing.T) {
 	if err := s.srv.global(func() error { return s.srv.conversationSetup(conversation) }); err != nil {
 		t.Fatal(err)
 	}
+	// The slots are taken before the publication is written: the server's own
+	// first sweep may still run, and would recover it.
+	for range slotsPerKind {
+		s.srv.freezeSlots <- struct{}{}
+	}
+	build := strings.Repeat("cd", 32)
 	tag := storage.Stamp(time.Now().UTC().Add(-time.Hour))
 	if err := replaceRecord(s.srv.p.state(), &state{Schema: stateSchema, GreatestTag: tag,
-		Publishing: &publishing{Conversation: conversation, Build: strings.Repeat("cd", 32), Tag: tag, ManifestDigest: strings.Repeat("ab", 32)}}, nil); err != nil {
+		Publishing: &publishing{Conversation: conversation, Build: build, Tag: tag, ManifestDigest: strings.Repeat("ab", 32)}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	intent := func() *publishing {
@@ -907,20 +913,26 @@ func TestRecoveryWaitsForAFreezeSlot(t *testing.T) {
 		}
 		return st.Publishing
 	}
-	for range slotsPerKind {
-		s.srv.freezeSlots <- struct{}{}
-	}
 	s.srv.sweep()
-	busy := intent()
+	// A recovery that the server's first sweep runs holds the publication's
+	// owner lock until it is done.
+	owner, err := storage.TryLockFile(s.srv.p.freezeLock(build))
+	if err == nil {
+		_ = owner.Unlock()
+	}
+	if err != nil || intent() == nil {
+		t.Fatalf("a recovery ran with every freeze slot busy: %v", err)
+	}
 	for range slotsPerKind {
 		<-s.srv.freezeSlots
 	}
-	if busy == nil {
-		t.Fatal("a recovery ran with every freeze slot busy")
-	}
+	// When the server's first sweep is recovering it by now, this one leaves
+	// it to that sweep.
 	s.srv.sweep()
-	if intent() != nil {
-		t.Fatal("the recovery did not run once a slot came free")
+	for deadline := time.Now().Add(5 * time.Second); intent() != nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the recovery did not run once a slot came free")
+		}
 	}
 }
 
