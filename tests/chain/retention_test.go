@@ -65,8 +65,9 @@ import (
 // same bytes only on the same clock.
 func landedAt(k int) time.Time { return time.Date(2026, 3, 1, k, 0, 0, 0, time.UTC) }
 
-// later is a clock past the retention of every file a test lands.
-func later() time.Time { return time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC) }
+// later is a clock past the retention of every file a test lands, also of one
+// landed on the real clock.
+func later() time.Time { return time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC) }
 
 func retentionOf(r *sentRoot) *retention.Remover {
 	return &retention.Remover{Zone: r.zone, MetadataOnlyAfter: time.Hour, Metrics: true, Now: later}
