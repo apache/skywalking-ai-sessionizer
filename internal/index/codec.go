@@ -32,7 +32,7 @@ var magic = [4]byte{'A', 'S', 'I', 'X'}
 
 const (
 	// seq row stream batch kind trigger flags ts  record parent call run continues tool child started_by label  ord first count
-	entryWidth = 4 + 4 + 4 + 4 + 1 + 1 + 2 + 8 + 4*9 + 8 + 4 + 4 // 80
+	entryWidth = 4 + 4 + 4 + 4 + 1 + 1 + 4 + 8 + 4*9 + 8 + 4 + 4 // 82
 	blockWidth = 4 + 4 + 1 + 4 + 4 + 4 + 4 + 4 + 4               // 33
 	// entry role request previous
 	bodyWidth    = 4 + 1 + 4 + 4 + 4 + 1 + 4 + 4 + 1 + 4*6 + 1 + 1 + 8 + 8 + 4 + 1 // 74
@@ -266,20 +266,20 @@ func encodeEntry(b []byte, e *Entry) {
 	le.PutUint32(b[12:], e.Batch)
 	b[16] = byte(e.Kind)
 	b[17] = byte(e.Trigger)
-	le.PutUint16(b[18:], uint16(e.Flags))
-	le.PutUint64(b[20:], uint64(e.TS))
-	le.PutUint32(b[28:], e.Record)
-	le.PutUint32(b[32:], e.Parent)
-	le.PutUint32(b[36:], e.Call)
-	le.PutUint32(b[40:], e.Run)
-	le.PutUint32(b[44:], e.Continues)
-	le.PutUint32(b[48:], e.Tool)
-	le.PutUint32(b[52:], e.Child)
-	le.PutUint32(b[56:], e.StartedBy)
-	le.PutUint32(b[60:], e.Label)
-	le.PutUint64(b[64:], e.Ord)
-	le.PutUint32(b[72:], e.BlockFirst)
-	le.PutUint32(b[76:], e.BlockCount)
+	le.PutUint32(b[18:], uint32(e.Flags))
+	le.PutUint64(b[22:], uint64(e.TS))
+	le.PutUint32(b[30:], e.Record)
+	le.PutUint32(b[34:], e.Parent)
+	le.PutUint32(b[38:], e.Call)
+	le.PutUint32(b[42:], e.Run)
+	le.PutUint32(b[46:], e.Continues)
+	le.PutUint32(b[50:], e.Tool)
+	le.PutUint32(b[54:], e.Child)
+	le.PutUint32(b[58:], e.StartedBy)
+	le.PutUint32(b[62:], e.Label)
+	le.PutUint64(b[66:], e.Ord)
+	le.PutUint32(b[74:], e.BlockFirst)
+	le.PutUint32(b[78:], e.BlockCount)
 }
 
 func encodeBody(b []byte, x *Body) {
@@ -356,20 +356,20 @@ func decodeEntry(b []byte, e *Entry) {
 	e.Batch = le.Uint32(b[12:])
 	e.Kind = Kind(b[16])
 	e.Trigger = Trigger(b[17])
-	e.Flags = Flags(le.Uint16(b[18:]))
-	e.TS = int64(le.Uint64(b[20:]))
-	e.Record = le.Uint32(b[28:])
-	e.Parent = le.Uint32(b[32:])
-	e.Call = le.Uint32(b[36:])
-	e.Run = le.Uint32(b[40:])
-	e.Continues = le.Uint32(b[44:])
-	e.Tool = le.Uint32(b[48:])
-	e.Child = le.Uint32(b[52:])
-	e.StartedBy = le.Uint32(b[56:])
-	e.Label = le.Uint32(b[60:])
-	e.Ord = le.Uint64(b[64:])
-	e.BlockFirst = le.Uint32(b[72:])
-	e.BlockCount = le.Uint32(b[76:])
+	e.Flags = Flags(le.Uint32(b[18:]))
+	e.TS = int64(le.Uint64(b[22:]))
+	e.Record = le.Uint32(b[30:])
+	e.Parent = le.Uint32(b[34:])
+	e.Call = le.Uint32(b[38:])
+	e.Run = le.Uint32(b[42:])
+	e.Continues = le.Uint32(b[46:])
+	e.Tool = le.Uint32(b[50:])
+	e.Child = le.Uint32(b[54:])
+	e.StartedBy = le.Uint32(b[58:])
+	e.Label = le.Uint32(b[62:])
+	e.Ord = le.Uint64(b[66:])
+	e.BlockFirst = le.Uint32(b[74:])
+	e.BlockCount = le.Uint32(b[78:])
 }
 
 func encodeBlock(b []byte, k *Block) {

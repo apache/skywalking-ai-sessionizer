@@ -179,7 +179,7 @@ stays under the provider call whose response asked for it. The `agent.launch_ack
 record, and it sits in the run.
 
 Everything else is a **typed relation** carrying its own correlation quality: `starts`, `reports`,
-`ends_with`, `result_of`, `follows`, `summarizes`, `in_segment`. Cross-stream flow is never
+`ends_with`, `result_of`, `follows`, `summarizes`, `in_segment`, `decides`. Cross-stream flow is never
 containment, which is what stops a rendered conversation repeating every subagent's work inside its
 parent.
 
@@ -201,6 +201,34 @@ launched in the background comes back through a runtime notification instead, wh
 and a batch of children is launched by a result that names the batch rather than answered by one. A
 child that never came back has no `result_of`. The relation's evidence is the result the call
 received, and the child's `agent.output` then says its `returned_value` is observed.
+
+A runtime can ask a reviewer whether a step may run, and the reviewer can work in a stream of its
+own. The decision is then a `control.permission` step of that stream, the call is a step of
+another, and no record names both. A `decides` relation joins them. Two things are known: which
+stream started the reviewer's, and when each record was written. A call that is asked about waits.
+Its request is written, the review runs, and its result is written after the answer. So the call
+is the one of the starting stream whose request is not later than the beginning of the review and
+whose result is not earlier than the decision. The review began when the run the decision lies in
+did, at the earliest record of that run: a reviewer's stream can hold many reviews, each a run. A
+call written while the review ran is not the one asked about, though it waits when the decision is
+made. A decision that lies in no run says nothing of when its review began, and is joined to no
+call. The relation is written only when exactly one such call is found, and its quality is
+`strong_inference`, never exact: it comes from times. Its evidence is the decision, the request
+and the result. When several calls waited, none is chosen. A call counts only once its result has
+landed, because the two streams land from two sources and one can be ahead of the other. A call
+whose request and result are one record says when it ended and not when it began, so it is not
+read.
+
+A runtime can ask a person instead, and write the call and what the person decided in one record.
+That record names both ends. The decision is then a `control.permission` step of the stream the
+call is in, and `decides` joins it to the call as `exact_unique`, with that one record as its
+evidence. This is looked for first, since no stream started such a decision's stream for a review.
+A record that holds several calls says which was decided on nowhere, and is joined to none.
+
+Where the decision is the response of a model, a reviewer's answer, the record is one step: the
+`control.permission`. Its text is not a `message.assistant` beside it, or every decision would be
+shown twice. It is still the response, so the last one is the `agent.output` of the reviewer's
+stream.
 
 A Segment is a relation rather than a parent. It is a time window and a session outlives many of
 them, so a session cannot sit under a segment in a tree where every node has one parent.
@@ -323,6 +351,7 @@ The assembler writes seven kinds of unresolved entry:
 | `spawn_call` | a child, or a batch of children, names a launch call that never landed |
 | `spawn_of_child` | a child stream landed, and no landed record names the call that started it |
 | `epoch_continuation` | a reset names a record that is not in the landed data |
+| `decided_step` | a permission decision could not be joined to one call. Made in a stream of its own: no call of the stream that started it was waiting for its result from before the review began until the decision, several were, the one that may have been has no result landed, the decision has no time or lies in no run, or nothing names one stream that started it. Made in the record of a call: the record holds several calls, and nothing says which was decided on |
 
 Every entry is written `open`, and it resolves when the missing evidence lands. `child_stream` and
 `notified_child` are routine in a live session, because a child can be announced before its stream

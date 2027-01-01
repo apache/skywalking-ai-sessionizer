@@ -49,6 +49,8 @@ func retentionWarnings(ads []config.Adapter, retire time.Duration) []string {
 			lines = append(lines, claudeRetentionWarnings(ad, retire)...)
 		case config.AdapterKiroLocal:
 			lines = append(lines, retirementWarning("Kiro", "until it is deleted", retire))
+		case config.AdapterCodexLocal:
+			lines = append(lines, retirementWarning("Codex", "until it is deleted", retire))
 		}
 	}
 	return lines

@@ -32,6 +32,7 @@ import (
 	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/claudecode"
 	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/claudecodechanges"
 	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/claudecodeprovider"
+	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/codex"
 	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/kiro"
 	"github.com/apache/skywalking-ai-sessionizer/internal/adapters/langsmith"
 	"github.com/apache/skywalking-ai-sessionizer/internal/config"
@@ -127,11 +128,17 @@ type refresher struct {
 	// kiroSkipped is what the last pass said Kiro wrote and is not read, so
 	// a pass says it again only when it changed.
 	kiroSkipped string
+	// codexCol lands the threads Codex writes, and codexMatch is its
+	// session filter. codexSkipped is to it what kiroSkipped is to Kiro.
+	codexCol     *codex.Collector
+	codexMatch   func(codex.Session) bool
+	codexSkipped string
 	// The directories the collectors read. They are checked on every pass,
 	// not once, so a source that appears later is picked up.
 	colSource      string
 	providerSource string
 	kiroSource     string
+	codexSource    string
 	interval       time.Duration
 	maxRound       int64
 	// pushAfter is when sending may resume, set when a receiver asks to be
@@ -221,6 +228,7 @@ type refresher struct {
 const (
 	familyClaudeCode = "claude-code"
 	familyKiro       = "kiro"
+	familyCodex      = "codex"
 )
 
 // sourceOutcomes are what one source of sessions established this pass.
@@ -406,9 +414,18 @@ func newRefresher(srv *view.Server, zone *storage.Zone, ads []config.Adapter, mc
 			r.kiroMatch = kiro.NewMatcher(ad.Include, ad.Exclude).Match
 			r.kiroSource = src
 			names, sources = append(names, ad.Name), append(sources, src)
+		case config.AdapterCodexLocal:
+			src, err := codex.ResolveSourceRoot(ad.SourceRoot)
+			if err != nil {
+				return nil, err
+			}
+			r.codexCol = codex.New(src, zone, ad.Collector.MaxDeltaBytes)
+			r.codexMatch = codex.NewMatcher(ad.Include, ad.Exclude).Match
+			r.codexSource = src
+			names, sources = append(names, ad.Name), append(sources, src)
 		}
 	}
-	if r.col == nil && len(r.changes) == 0 && r.provider == nil && r.langsmith == nil && r.kiroCol == nil {
+	if r.col == nil && len(r.changes) == 0 && r.provider == nil && r.langsmith == nil && r.kiroCol == nil && r.codexCol == nil {
 		// Nothing local is enabled and nothing feeds the pipeline, so there
 		// is nothing to refresh, and the caller refuses to run. A root filled
 		// somewhere else, such as one copied from another machine, is served
@@ -794,6 +811,44 @@ func (r *refresher) pass() error {
 		}
 	}
 
+	// Codex may not be installed, or not have run yet, and the next pass
+	// looks again.
+	codexHere := false
+	if r.codexCol != nil {
+		var xerr error
+		if codexHere, xerr = present(r.codexSource, true); xerr != nil {
+			errs = append(errs, xerr)
+			note(config.AdapterCodexLocal, familyCodex, true, &storage.Outcomes{Unattributed: true})
+		}
+	}
+	if codexHere {
+		collected = true
+		xs, err := r.codexCol.CollectAll(r.codexMatch)
+		if err != nil {
+			errs = append(errs, err)
+			xs = &codex.Stats{Outcomes: storage.Outcomes{Unattributed: true}}
+		}
+		note(config.AdapterCodexLocal, familyCodex, true, &xs.Outcomes)
+		errs = append(errs, xs.Errors...)
+		landed += xs.SourcesLanded
+		records += xs.Records
+		sessionsSeen += xs.Sessions
+		pending += xs.Pending
+		conflicts += xs.Conflicts
+		busy += xs.Busy
+		for _, id := range xs.Changed {
+			changed[id] = true
+		}
+		retired = append(retired, xs.Retired...)
+		// Said once, and again when the count changes, as for Kiro.
+		if said := strings.Join(codexNotCollected(xs.Skipped), "\n"); said != r.codexSkipped {
+			r.codexSkipped = said
+			for _, line := range codexNotCollected(xs.Skipped) {
+				fmt.Printf("not read : %s: %s\n", config.AdapterCodexLocal, line)
+			}
+		}
+	}
+
 	// The provider bodies come after the transcripts, so a response the
 	// transcripts are the only evidence for finds its session in this pass.
 	providerHere := false
@@ -850,6 +905,7 @@ func (r *refresher) pass() error {
 	// so a session is known by the source of its transcripts.
 	note(config.AdapterClaudeCodeLocal, familyClaudeCode, true, nil)
 	note(config.AdapterKiroLocal, familyKiro, true, nil)
+	note(config.AdapterCodexLocal, familyCodex, true, nil)
 	r.noteOutcomes(sources)
 
 	// What this pass landed, plus whatever an earlier pass could not take

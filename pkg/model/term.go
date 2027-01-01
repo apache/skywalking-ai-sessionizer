@@ -124,7 +124,7 @@ func Vocabulary() []string {
 		KindControlNotice, KindTurnDuration,
 		// relations
 		RelStarts, RelReports, RelEndsWith, RelResultOf, RelFollows, RelSummarizes,
-		RelInSegment, RelRetries, RelCancels, RelInputOf,
+		RelInSegment, RelRetries, RelCancels, RelInputOf, RelDecides,
 		// the roles a record plays, which a reader meets in a reference
 		RoleID, RoleParent, RoleCall, RoleRun, RoleBatch, RoleStream,
 		RoleContinues, RoleTool, RoleChild, RoleTime, RoleTrigger, RoleModel,

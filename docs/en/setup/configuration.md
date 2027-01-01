@@ -19,7 +19,7 @@ curl -fsSL -o asz.yaml "https://raw.githubusercontent.com/apache/skywalking-ai-s
 | --- | --- | --- |
 | `root` | `./data` | Where collected data lands and conversations are assembled. A relative path is resolved from the working directory. |
 | `retention.metadata_only_after` | `-1` | How long a conversation may be idle, with nothing new landed for it, before the root keeps only its metadata, to save disk: what was said and run is removed, and who did what, when, in what order and at what cost stays. New activity continues the same conversation. The removed content cannot be restored from the root; only a receiver that accepted it still has it. A duration such as `72h`, or days such as `30d`. It applies whether the conversation was sent or not, and whether an endpoint is set or not. `-1` is off. See [Retention](../formats/storage-root.md#retention). |
-| `retention.retire_after` | `-1` | How long a conversation may be idle before everything of it is removed, its metadata too, and it is retired. A retired conversation is never collected again, even when its runtime resumes it. Set this longer than the runtime keeps its own history. It uses the same clock as `metadata_only_after` and must be at least as long. Equal values retire a conversation with no metadata-only step first. Setting it with `metadata_only_after` off or shorter than that value is a configuration error. When this is set, asz reports what it could inspect in Claude Code's settings. It says that effective retention was not determined. It warns when this duration is shorter than the inspected `cleanupPeriodDays` or the reported default of 30 days. Kiro always warns when this is set. `-1` is off. Only both off keeps everything. See [Retirement](../formats/storage-root.md#retirement). |
+| `retention.retire_after` | `-1` | How long a conversation may be idle before everything of it is removed, its metadata too, and it is retired. A retired conversation is never collected again, even when its runtime resumes it. Set this longer than the runtime keeps its own history. It uses the same clock as `metadata_only_after` and must be at least as long. Equal values retire a conversation with no metadata-only step first. Setting it with `metadata_only_after` off or shorter than that value is a configuration error. When this is set, asz reports what it could inspect in Claude Code's settings. It says that effective retention was not determined. It warns when this duration is shorter than the inspected `cleanupPeriodDays` or the reported default of 30 days. Kiro and Codex always warn when this is set. `-1` is off. Only both off keeps everything. See [Retirement](../formats/storage-root.md#retirement). |
 
 ## adapters
 
@@ -31,6 +31,7 @@ A list of the sources asz collects from.
 | `changes` | yes | what a tool call changed on disk, from the [Claude Code](claude-code-plugin.md) or [LangChain](langchain-plugin.md) plugin, and each call to an MCP server the Claude Code plugin saw; see [below](#the-changes-adapter) |
 | `claude-code-provider` | yes | the request and response bodies Claude Code writes when asked; see [below](#the-provider-adapter) |
 | `kiro-local` | yes | the sessions Kiro's V3 agent engine writes on this machine, for kiro-cli and Kiro Crew; see [below](#the-kiro-adapter) and [Kiro](kiro.md) |
+| `codex-local` | yes | the threads Codex writes on this machine; see [below](#the-codex-adapter) and [Codex](codex.md) |
 | `langsmith-ingest` | no | what the LangSmith tracing client sends, from a LangChain or LangGraph application; see [LangChain and LangGraph](langchain.md) |
 
 ### More than one agent
@@ -46,6 +47,9 @@ A list of the sources asz collects from.
   OAP. `instance_id` says who is pushing, `user@host` by default, so instances stay apart there.
 - **kiro-cli and Kiro Crew on one machine.** Supported by one `kiro-local` entry. Both write
   under `~/.kiro`, and each session is collected on its own.
+- **Several Codex clients on one machine.** Supported by one `codex-local` entry. The editor
+  extension, `codex exec` and the terminal all write under one home, and each session is collected
+  on its own.
 - **Several recorder directories on one machine.** One `changes` entry per directory, as
   [below](#the-changes-adapter).
 - **Several Claude Code directories on one machine** - two users, or instances started with
@@ -288,3 +292,25 @@ Whatever the filters say, a session with any workspace path inside the storage r
 collected: it is a judge evaluator's, which `kiro-cli` keeps while it works in a stage directory. Links
 are followed on both sides, and a path that no longer exists is resolved through the part that does.
 A session whose path cannot be resolved is left for the next pass, and a pass says how many it left.
+
+## The Codex adapter
+
+`codex-local` collects the threads Codex writes, as [Codex](codex.md) shows. With no `source_root`
+it reads Codex's home, the directory that holds its `sessions` directory: `CODEX_HOME`, and
+`~/.codex` when that is not set or is empty, which is where Codex itself looks. It does nothing
+where Codex is not installed.
+
+Its session filters match the working directory in the header of the thread a person started, not
+where a file lies: Codex files a thread by the day it started. A filter ending in `/**` matches that
+path and everything beneath it; any other filter is a glob over the whole path.
+
+Whatever the filters say, a session that started inside the storage root is never collected: it is
+a judge evaluator's. `codex` is told to keep no session when it runs as one, and this is a second
+wall. Links are followed on both sides, and a path that no longer exists is resolved through the
+part that does. A session whose path cannot be resolved is left for the next pass, and a pass says
+how many it left.
+
+A file Codex compressed, a thread a person archived, the threads such a thread started, and a file
+that is not named or headed as measured are counted and not read. A session is collected with the
+thread a person started, or not at all. `asz sources` says how many, and so does a pass when the count
+changes.

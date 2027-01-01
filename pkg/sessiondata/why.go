@@ -31,6 +31,10 @@ const (
 	// WhyProviderRedacted is content the provider returned in a form only
 	// it can read.
 	WhyProviderRedacted = "provider_redacted"
+	// WhyProviderEncrypted is content the provider returned encrypted, to be
+	// handed back as it came, such as a thought of which only a summary is
+	// in plain words.
+	WhyProviderEncrypted = "provider_encrypted"
 	// WhyInEarlierTurns is the history a turn was given, which the turns
 	// that produced it already landed.
 	WhyInEarlierTurns = "in_earlier_turns"
@@ -44,11 +48,12 @@ const (
 
 // whyText is each code's reason in words.
 var whyText = map[string]string{
-	WhyProviderVerifies: "a provider verifies it; a reader cannot read it",
-	WhyProviderRedacted: "the provider redacted it; a reader cannot read it",
-	WhyInEarlierTurns:   "earlier turns already carry these messages",
-	WhyInModelCall:      "a graph's own run repeats content its model call already carries",
-	WhyNotUTF8:          "it holds a byte that is not valid UTF-8, which no landed line may hold",
+	WhyProviderVerifies:  "a provider verifies it; a reader cannot read it",
+	WhyProviderRedacted:  "the provider redacted it; a reader cannot read it",
+	WhyProviderEncrypted: "the provider encrypted it; a reader cannot read it",
+	WhyInEarlierTurns:    "earlier turns already carry these messages",
+	WhyInModelCall:       "a graph's own run repeats content its model call already carries",
+	WhyNotUTF8:           "it holds a byte that is not valid UTF-8, which no landed line may hold",
 }
 
 // WhyText returns a dropped entry's reason in words.

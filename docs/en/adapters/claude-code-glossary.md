@@ -19,7 +19,7 @@ asz conversation -terms native ID   talk · promptId · message.id · tool_use +
 asz conversation -terms both ID     run  (promptId)
 ```
 
-**66 terms: 39 that Claude Code names, 27 this project derives.** That ratio is worth watching. If
+**67 terms: 39 that Claude Code names, 28 this project derives.** That ratio is worth watching. If
 everything had a native name, the model would be a rename of one product rather than a model of
 any. If nothing did, it would have no evidence under it.
 
@@ -84,6 +84,7 @@ than a plausible word that would send a reader looking for a field that does not
 | `available` | the bytes are in a landed record |
 | `conflict` | sources disagree |
 | `conversation` | supplied, never inferred; defaults to the session id |
+| `decides` | not written: asz emits no control.permission step for Claude Code today |
 | `ends_with` | the last model response in a child stream |
 | `epoch` | the span between two compact_boundary records |
 | `exact_ambiguous` | an identifier matched several; nothing chose one |

@@ -57,7 +57,7 @@ adapter reports it as `unavailable` rather than approximating it.
 | Runtime | Status | Collection |
 | --- | --- | --- |
 | [Claude Code](docs/en/adapters/claude-code.md) | collection implemented | local files — no configuration required, and it works on history that already exists. The [plugin](docs/en/setup/claude-code-plugin.md) adds which files each shell command changed. |
-| Codex | planned | — |
+| [Codex](docs/en/adapters/codex.md) | collection implemented | local files, Codex 0.180 and later; no configuration of Codex. A thread is collected while its file is plain, which is until seven days after its last record: Codex compresses the file then. |
 | [Kiro](docs/en/adapters/kiro.md) | collection implemented | local files of Kiro's V3 agent engine, for kiro-cli and Kiro Crew; no configuration of Kiro beyond running that engine. |
 | [LangChain / LangGraph](docs/en/adapters/langsmith.md) | collection implemented | a receiver, `langsmith-ingest`, the tracing client every LangChain application carries is pointed at with four environment variables; nothing changes in the application. It lands the conversation and what each model call was sent. The [plugin](docs/en/setup/langchain-plugin.md) adds which files each tool call changed. |
 

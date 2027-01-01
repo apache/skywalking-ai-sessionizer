@@ -260,6 +260,7 @@ var flagNames = map[string]Flags{
 	"command":               FlagCommand,
 	"notice":                FlagNotice,
 	"auxiliary":             FlagAuxiliary,
+	"permission":            FlagPermission,
 	model.ClassInternalCall: FlagInternalCall,
 	model.ClassTurnCall:     FlagTurnCall,
 }

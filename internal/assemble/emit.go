@@ -52,6 +52,7 @@ func (b *builder) emitSteps() {
 	b.emitInputSteps()
 	b.emitControlSteps()
 	b.emitSpawnRelations()
+	b.emitDecisionRelations()
 }
 
 // emitOutputWithoutCall writes the output of agent records that name no
@@ -79,6 +80,11 @@ func (b *builder) emitOutputWithoutCall() {
 			var id, k string
 			switch blk.Kind {
 			case index.BlockText:
+				if e.Flags.Has(index.FlagPermission) {
+					// The response is a decision, and the decision is
+					// its step. See emitControlSteps.
+					continue
+				}
 				id, k = sessionflow.RefID("msg", blockRef(e, blk.Ord)), kind
 			case index.BlockThinking:
 				id, k = sessionflow.RefID("think", blockRef(e, blk.Ord)), model.KindThinking
@@ -128,8 +134,9 @@ func (b *builder) emitInputSteps() {
 //
 // A provider error is part of what happened. Dropping it makes a retry look
 // like a single call that simply took longer. The same argument covers a turn's
-// measured duration, a command invoked in-line, and a notice that the transport
-// dropped: each is something the requester saw, and none of them is a message.
+// measured duration, a command invoked in-line, a notice that the transport
+// dropped, and a decision on whether a step may run: each is something that
+// happened to the session, and none of them is a message.
 //
 // Every system record produces one of these. An unrecognised subtype becomes a
 // notice rather than nothing, because a runtime that adds one should not make
@@ -153,6 +160,14 @@ func (b *builder) emitControlSteps() {
 			kind, prefix = model.KindControlCommand, "command"
 		case e.Flags.Has(index.FlagNotice):
 			kind, prefix = model.KindControlNotice, "notice"
+		case e.Flags.Has(index.FlagPermission):
+			// What was decided is in the record's text. The step says only
+			// that a decision was made here, since this stage reads no text.
+			// Where the record is a model's response, a reviewer's answer,
+			// this is its one step: its text is no message step beside it,
+			// or every decision would be shown twice. It is still the
+			// response, so it can be what its stream returned.
+			kind, prefix = model.KindControlPermission, "permission"
 		default:
 			continue
 		}

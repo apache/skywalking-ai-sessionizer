@@ -133,6 +133,7 @@ These are the prefixes asz writes:
 | `turn.duration` | `turn/<seq>/<row>` |
 | `control.command` | `command/<seq>/<row>` |
 | `control.notice` | `notice/<seq>/<row>` |
+| `control.permission` | `permission/<seq>/<row>` |
 
 #### The bodies a call exchanged
 

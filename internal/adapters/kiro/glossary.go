@@ -104,6 +104,7 @@ var glossary = model.NewGlossary(Dialect,
 	model.Term{Unified: model.RelRetries, Note: "no equivalent"},
 	model.Term{Unified: model.RelCancels, Note: "no equivalent"},
 	model.Term{Unified: model.RelInputOf, Note: "no equivalent"},
+	model.Term{Unified: model.RelDecides, Note: "not written: no permission step is read"},
 
 	// ---- qualification; all derived, none of it in the store ----
 	model.Term{Unified: model.ExactUnique, Note: "one toolCallId or subSessionId on both records"},

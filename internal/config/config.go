@@ -785,6 +785,10 @@ const (
 	// under ~/.kiro: kiro-cli on the V3 engine, and Kiro Crew on its kas
 	// backend. Pull posture, like the Claude Code local adapter.
 	AdapterKiroLocal = "kiro-local"
+	// AdapterCodexLocal reads the thread files Codex writes under its home
+	// directory, CODEX_HOME or ~/.codex. Pull posture, like the Claude Code
+	// local adapter.
+	AdapterCodexLocal = "codex-local"
 	// AdapterLangSmithIngest receives what the LangSmith tracing client
 	// sends. Push posture: an application built on LangChain or LangGraph
 	// already carries that client, so four environment variables are the
@@ -870,6 +874,17 @@ func Default() *Config {
 			// Kiro's V3 sessions. On by default because it costs nothing
 			// where Kiro is not installed: there is nothing to discover.
 			Name:    AdapterKiroLocal,
+			Enabled: true,
+			Exclude: []string{"/private/tmp/**"},
+			Collector: Collector{
+				Mode:          ModeWatch,
+				Interval:      DefaultInterval,
+				MaxDeltaBytes: 2 << 20,
+			},
+		}, {
+			// Codex's threads. On by default because it costs nothing where
+			// Codex is not installed: there is nothing to discover.
+			Name:    AdapterCodexLocal,
 			Enabled: true,
 			Exclude: []string{"/private/tmp/**"},
 			Collector: Collector{
@@ -1271,6 +1286,9 @@ func (c *Config) Validate() error {
 		}
 		if a.Name == AdapterKiroLocal && a.Listen != "" {
 			return fmt.Errorf("config: adapter %q reads Kiro's files: it takes source_root, include, exclude and collector, not listen", a.Name)
+		}
+		if a.Name == AdapterCodexLocal && a.Listen != "" {
+			return fmt.Errorf("config: adapter %q reads Codex's files: it takes source_root, include, exclude and collector, not listen", a.Name)
 		}
 		if a.Collector.Mode != ModeWatch && a.Collector.Mode != ModeOnce {
 			return fmt.Errorf("config: adapter %q: unknown collector mode %q", a.Name, a.Collector.Mode)

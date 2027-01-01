@@ -201,7 +201,7 @@ func main() {
 		}
 		switch ad.Name {
 		case config.AdapterClaudeCodeLocal, config.AdapterChanges, config.AdapterClaudeCodeChanges,
-			config.AdapterClaudeCodeProvider, config.AdapterKiroLocal:
+			config.AdapterClaudeCodeProvider, config.AdapterKiroLocal, config.AdapterCodexLocal:
 			local = append(local, ad)
 		case config.RemovedClaudeCodeOTLP:
 			fmt.Fprintf(os.Stderr, "skipping %q: asz no longer receives Claude Code's exporter; point the exporter at the receiver that reads it, such as the SkyWalking OAP\n", ad.Name)
@@ -234,7 +234,7 @@ func main() {
 	case "sources":
 		local = withoutReceivers(local)
 		if len(local) == 0 {
-			fatal(fmt.Errorf("%s: no enabled %s, %s, %s or %s adapter", cmd, config.AdapterClaudeCodeLocal, config.AdapterChanges, config.AdapterClaudeCodeProvider, config.AdapterKiroLocal))
+			fatal(fmt.Errorf("%s: no enabled %s, %s, %s, %s or %s adapter", cmd, config.AdapterClaudeCodeLocal, config.AdapterChanges, config.AdapterClaudeCodeProvider, config.AdapterKiroLocal, config.AdapterCodexLocal))
 		}
 		for _, ad := range local {
 			if err := run(cfg, ad, *once); err != nil {
@@ -364,6 +364,9 @@ func cmdSources(cfg *config.Config, ad config.Adapter, once bool) error {
 	}
 	if ad.Name == config.AdapterKiroLocal {
 		return cmdSourcesKiro(cfg, ad, once)
+	}
+	if ad.Name == config.AdapterCodexLocal {
+		return cmdSourcesCodex(cfg, ad, once)
 	}
 	if err := printSourceRetention(cfg, ad); err != nil {
 		return err

@@ -21,7 +21,7 @@ asz conversation -terms native ID   talk · trace_id · id · run_type: tool
 asz conversation -terms both ID     run  (trace_id)
 ```
 
-**66 terms: 20 that LangChain names, 46 this project derives.** That ratio is worth watching against
+**67 terms: 20 that LangChain names, 47 this project derives.** That ratio is worth watching against
 the Claude Code one. A framework that records its own graph in detail still has no word for a
 conversation boundary, a context reset or a delegated agent — which is the whole reason this model
 exists separately from any product's.
@@ -77,6 +77,7 @@ not there.
 | `control.interrupt` | — | derived here | no equivalent |
 | `control.notice` | — | derived here | no equivalent |
 | `control.permission` | — | derived here | no equivalent: nothing here asks before running a tool |
+| `decides` | — | derived here | no equivalent |
 | `ends_with` | — | derived here | derived from a nested agent's last response |
 | `epoch` | — | derived here | the span between two summaries SummarizationMiddleware marked |
 | `exact_ambiguous` | — | derived here | derived |

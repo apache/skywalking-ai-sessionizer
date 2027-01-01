@@ -106,6 +106,7 @@ var glossary = model.NewGlossary(Dialect,
 	model.Term{Unified: model.RelRetries, Note: "no equivalent yet: the client does not say a run retried another"},
 	model.Term{Unified: model.RelCancels, Note: "no equivalent"},
 	model.Term{Unified: model.RelInputOf, Native: "inputs", Where: "a run"},
+	model.Term{Unified: model.RelDecides, Note: "no equivalent"},
 
 	// ---- qualification; all derived, none of it on the wire ----
 	model.Term{Unified: model.ExactUnique, Note: "one call id, named by the tool run that answered it"},

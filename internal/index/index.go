@@ -33,7 +33,7 @@ package index
 
 // Schema is the on-disk index version. Bump it when Entry, Block or Body
 // changes; a mismatch discards the index and rebuilds rather than migrating.
-const Schema = 17
+const Schema = 18
 
 // Kind classifies a record without reading it.
 type Kind uint8
@@ -77,7 +77,10 @@ const (
 // They are bits rather than fields because each is a yes/no an adapter can
 // answer from a single source field, and the alternative - storing the runtime
 // value - would put that runtime's vocabulary in the index.
-type Flags uint16
+//
+// It is 32 bits wide. It was 16 until the sixteenth flag was taken, and a
+// seventeenth then had no bit. The wider type costs two bytes an entry.
+type Flags uint32
 
 const (
 	// FlagSynthetic marks an assistant-role record fabricated by the client
@@ -138,6 +141,14 @@ const (
 	// unknown class, and is never compared.
 	FlagInternalCall
 	FlagTurnCall
+	// FlagPermission marks a decision on whether a step may run: allowed or
+	// refused, by a reviewer or a person the runtime asked or by the runtime
+	// itself. It
+	// is a fact about the session and not something said to the requester,
+	// so it becomes a control step and never a message, also where the
+	// record is the response of a model that reviewed the step. Set by the
+	// adapter from a record that says what was decided; never inferred here.
+	FlagPermission
 )
 
 // Has reports whether every bit in f is set.
